@@ -70,7 +70,7 @@ catscopeは、どのエンドポイントでも`Host`ヘッダを検査してい
 4. **`Host`を書き換えるリバースプロキシ**（決めるべき点4）：支えない。WebSocketの`Origin`は`Host`との一致だけで判定し、`OriginPatterns`は空のままにする。#0031のアップロードの`Origin`の検査も同じ規則にする。
    - 今は`InsecureSkipVerify`のおかげで、`Host`を書き換えるプロキシ（nginxの既定の`proxy_pass`）の後ろでもWebSocketが動いている。この変更でWebSocketの接続が403になり、ツリーの自動の更新が止まる。そのため、`doc/SPEC.md`と`README.md`に「プロキシでは`Host`を引き継ぐ（nginxなら`proxy_set_header Host $host;`）。その名前を`--allowed-host`に渡す」と書く。
    - `Origin`の不一致のログ（`watcher.go`の284行目の`slog.Error`）は`slog.Warn`に下げ、`Origin`と`Host`の値と、プロキシで`Host`を引き継ぐ必要があることを書く。
-5. **ログインの試行回数の制限**：#0032には含めず、別のチケットにする。#0032は`Host`の検査とWebSocketの`Origin`の検査に絞る。`Host`の検査でDNSリバインディングによる総当たりは防げるが、`--bind 0.0.0.0`で待ち受けているときに同じネットワークから`POST /login`を直接試す総当たりは残るので、その対策を別のチケットで設計する。
+5. **ログインの試行回数の制限**：#0032には含めず、別のチケット（#0034）にする。#0032は`Host`の検査とWebSocketの`Origin`の検査に絞る。`Host`の検査でDNSリバインディングによる総当たりは防げるが、`--bind 0.0.0.0`で待ち受けているときに同じネットワークから`POST /login`を直接試す総当たりは残るので、その対策を別のチケットで設計する。
 6. **実装の順序**：#0032を#0031より先に実装する。#0032で`Origin`を`Host`と比べる共通の関数（例：`sameOrigin(r *http.Request) bool`）を作り、#0031のアップロードはそれを使う。
 
 ### 決めるべき点（すべて決着。上の決定事項を参照）
