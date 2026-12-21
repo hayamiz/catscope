@@ -2,7 +2,7 @@
 title: 起動時に入力するパスワードに最低限の強度（8文字以上、英字・数字・記号の混在）を求める
 type: enhancement
 priority: medium
-status: open
+status: resolved
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -79,7 +79,7 @@ updated: 2026-12-21
 - **読み取りの差し替え**：`promptPassword`を、読み取りの関数と出力先を受け取る形（例：`promptPassword(read func(prompt string) ([]byte, error), out io.Writer)`）にする。端末からの読み取り（プロンプトを標準エラーに出し、`term.ReadPassword`で読み、改行を出す）は`readTerminalPassword`に分ける。`main.go`の115〜119行目は、それを渡すだけにし、`Error: %v`と終了コード1は変えない。プロンプトの文言は、#0040で入る定数を使う。
 - **1巡の流れ**：最初のプロンプト→空の検査→強度の検査→確認のプロンプト→一致の検査。空、強度不足、不一致のどれで失敗しても1回と数え、全部で3巡まで繰り返す。強度不足のときは確認のプロンプトを出さない。確認の入力は一致だけを確かめる。
 - **失敗の表示**：1〜2巡目の失敗では、理由を標準エラーに`Error:`を付けずに出し、最初のプロンプトから続ける。3巡目の失敗では、理由をエラーとして返し、`main.go`が`Error: ...`を出して終わる。空の入力は今の`password cannot be empty`のまま。強度不足は`password does not meet the requirements:`の後に、満たしていない条件を1行に1つずつ並べる。
-- **読み取りエラー**：巡に数えず、`failed to read password: %w`ですぐ返す。入力が閉じたとき、`term.ReadPassword`は`io.EOF`を返すので、やり直しの繰り返しにはならない。#0040で足す`TestMainExitCodes`の場合（端末でない標準入力では`failed to read password`で終わる）が、この振る舞いを確かめ続ける。
+- **読み取りエラー**：巡に数えず、`failed to read password: %w`ですぐ返す。入力が閉じたとき、`term.ReadPassword`は`io.EOF`を返すので、やり直しの繰り返しにはならない（訂正：端末ではそうならず、Ctrl-Dは無視されて入力を待ち続ける。`## Resolution`を参照）。#0040で足す`TestMainExitCodes`の場合（端末でない標準入力では`failed to read password`で終わる）が、この振る舞いを確かめ続ける。
 - **アップロードの問い**：影響しない。`askEnableUpload`は`promptPassword`が成功した後に標準入力を読み始め、`term.ReadPassword`は1バイトずつ読むので、やり直しの入力が問いの答えを食うことは無い。
 - **テスト**（`auth_test.go`）：
   - `validatePasswordStrength`の表：7文字と8文字、英字・数字・記号の各欠落、記号だけ、空白、タブ、非ASCII、0x7F、32字の記号がどれも記号に数えられること、新しいe2eのパスワードが通ること。
@@ -88,3 +88,42 @@ updated: 2026-12-21
 - **SPEC**：`doc/SPEC.md`の2.5節（70行目の付近）と4.2節（267行目、Authentication）に、使える文字、条件、失敗したときの表示と再入力、3巡で終了コード1、読み取りエラーではすぐ終わることを書く。74行目の「Errors at startup」は、プロンプトの前に確かめる誤りの一覧なので、そこには加えない。11.7節に確認の項目を1つ足す。
 - **README**：`README.md`のUsageに、パスワードの条件を一文で書く。
 - **確かめ方**：`make lint`、`go test ./...`、`(cd e2e && npx playwright test)`（アップロード用のサーバが新しいパスワードで起動し、`upload.spec.ts`と`login.spec.ts`が通ること）。端末で、弱いパスワード、不一致、3回続けての失敗を手で試す。
+
+## Resolution
+
+決定事項1〜5と実装の手順（トリアージ）のとおり、起動時のパスワードに条件を課し、満たさないときは再入力を求めるようにした。ブランチ`ticket/0039-password-strength-policy`のコミット306a759（`feat: Require a minimum password strength at startup (#0039)`）。
+
+変更したファイル：
+
+- `auth.go`
+  - 定数`passwordMinLength`（8）、`passwordSymbols`（32字）、`passwordMaxRounds`（3）と、条件ごとの英語の説明を足した。
+  - `validatePasswordStrength`を足した。満たしていない条件の説明を返す。長さは文字（rune）で数え、0x21〜0x7E以外の文字（空白、タブ、制御文字、DEL、非ASCII、不正なUTF-8）は使えない文字として扱う。説明にパスワードやその文字は含めない。
+  - `checkNewPassword`を足した。空のときは`password cannot be empty`、条件を満たさないときは`password does not meet the requirements:`の後に満たしていない条件を1行に1つずつ返す。
+  - `promptPassword(read, out)`を、最大3巡の再入力の流れにした。条件を満たさないときは確認を読まない。1〜2巡目の失敗では理由を標準エラーに出し、最初のプロンプトに戻る。3巡目の失敗では理由をエラーとして返す。読み取りのエラーは巡に数えず、すぐ返す。プロンプトの文言は#0040の定数を使う。
+  - 端末からの読み取りは`readTerminalPassword`に分けた。
+  - `hashPassword`と`newAuthState`は変えていない。
+- `main.go`：`promptPassword(readTerminalPassword, os.Stderr)`を呼ぶだけにした。`Error: ...`と終了コード1はそのまま。
+- `doc/SPEC.md`
+  - 2.5節：プロンプトの記述に4.2節への参照を付けた。「Errors at startup」の一覧の後に、プロンプトでは最大3巡やり直すことを書いた。一覧そのものには加えていない。
+  - 4.2節：Password rules（使える文字、条件、緩めるフラグが無いこと、最初のプロンプトの前には何も出さないこと）とRe-prompting（1巡の流れ、メッセージ、3巡で終了コード1、読み取りエラーではすぐ終わること）を書いた。
+  - 11.7節：確認の項目を1つ足した。
+- `README.md`：Usageに、パスワードの条件を一文で足した。
+- `e2e/upload-server.ts`：e2eのパスワードを`catscope-e2e-Passw0rd`に変えた。条件を満たさないパスワードだと起動用のスクリプトが再入力のプロンプトで止まり、Playwrightは60秒のタイムアウトとしか示さないことを、コメントに書いた。
+
+足したテスト（`auth_test.go`）：
+
+- `TestValidatePasswordStrength`（36件の表）：7文字と8文字、英字・数字・記号の各欠落、空白、タブ、制御文字、DEL、日本語、全角文字、不正なUTF-8、7文字で13バイトの入力、e2eのパスワード。説明がパスワードを含まないこと。
+- `TestValidatePasswordStrength_Characters`：記号の一覧が32字で、どれも記号に数えられること。0x00〜0x20と0x7F〜0xFFがどれも使えない文字になること。
+- `TestPromptPassword`（偽の読み取りで19件）：1巡目で成功、各種の失敗の後に成功、3巡とも失敗したときに4回目を読まないこと、条件を満たさないときに確認を読まないこと、読み取りエラーですぐ終わること、読み取りに渡すプロンプトが#0040の定数であること、返す値が`hashPassword`と一致すること。
+- `TestPromptPassword_ManyUnmetRules`：満たしていない条件が複数のとき、1行ずつ並ぶこと。
+
+トリアージのメモとの違い：トリアージでは「入力が閉じたとき、`term.ReadPassword`は`io.EOF`を返す」と書いたが、端末ではそうならない。`golang.org/x/term`のv0.41.0では、端末でCtrl-Dを押すと読み取りが0バイトでエラー無しに返り、`readPasswordLine`は読み続ける。つまりCtrl-Dは無視され、入力を待ち続ける。これは#0039の前からの振る舞いで、再入力が繰り返されることは無い。標準入力が端末でないときや閉じたときは、エラーですぐ終わる。実装では`readTerminalPassword`のコメントにこのことを書き、SPECの読み取りエラーの例は「標準入力が端末でない」だけにした。
+
+検証：
+
+- 実装した側：`make lint`、`go test ./...`、`go test -race -count=1 ./...`が成功した。e2eは88件すべて成功した。端末（`script`の疑似端末）で、弱いパスワードの後に正しいパスワード、不一致の後に正しいパスワード、3回続けての失敗（終了コード1、後に送った入力は読まない）、端末でない標準入力（終了コード1）を確かめた。テストを壊す改変（巡を4にする、常に確認を読む、空白を記号に数える、DELを許す、バイト数で数えるなど）で、テストが失敗することも確かめた。
+- 評価した側：同じ検証を自分で実行し、すべて成功した（e2eは88件）。疑似端末で実際のバイナリを動かし、上と同じ場合を確かめた。8種類の改変で、どれもテストが失敗することを確かめた。Ctrl-Dについての上の記述を、`golang.org/x/term`のソースで確かめた。
+
+Evaluator: PASS — Sonnet評価役（ticket:ticket-evaluator。Codex CLIは未ログインのため）。`make lint`、`go test ./...`、`go test -race -count=1 ./...`、e2e（88件成功）、疑似端末での実際のバイナリの確認、8種類の改変がすべてテストで検出されることを確かめた。
+human-review: recommended（利用者に見える変化があり、認証の入力の扱いに関わるため）
+Review-state: ready-to-apply
