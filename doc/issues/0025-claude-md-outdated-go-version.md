@@ -1,6 +1,5 @@
 ---
-id: "0025"
-title: "CLAUDE.md states Go 1.22+ but go.mod requires 1.25.0"
+title: CLAUDE.mdはGo 1.22+と記すが、go.modはGo 1.25.0を要求している
 type: docs
 priority: medium
 status: open
@@ -10,8 +9,8 @@ updated: 2026-04-18
 
 ## Description
 
-CLAUDE.md line 30 states the tech stack uses "Go 1.22+" but `go.mod` specifies `go 1.25.0`. The documented minimum version is outdated and misleading.
+CLAUDE.mdの30行目は、技術スタックが「Go 1.22+」だと記しているが、`go.mod`では`go 1.25.0`が指定されている。文書上の最低バージョンが古く、誤解を招く。
 
-## Context
+### 背景
 
-Discovered during gardener audit on 2026-04-18. The Go version was likely bumped in go.mod without updating CLAUDE.md.
+2026-04-18のgardenerによる監査で発見した。`go.mod`のGoのバージョンを上げた際に、CLAUDE.mdが更新されなかったと思われる。

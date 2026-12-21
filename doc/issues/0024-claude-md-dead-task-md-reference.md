@@ -1,6 +1,5 @@
 ---
-id: "0024"
-title: "CLAUDE.md references nonexistent TASK.md"
+title: CLAUDE.mdが存在しないTASK.mdを参照している
 type: docs
 priority: high
 status: open
@@ -10,13 +9,13 @@ updated: 2026-04-18
 
 ## Description
 
-CLAUDE.md references `TASK.md` in two places:
+CLAUDE.mdは`TASK.md`を2か所で参照している。
 
-- Lines 9–11: "Implementation tasks are tracked in TASK.md"
-- Line 64: `TASK.md` listed in the project structure tree
+- 9〜11行目：「Implementation tasks are tracked in TASK.md」
+- 64行目：プロジェクト構成のツリーに`TASK.md`が載っている
 
-The file `TASK.md` does not exist in the repository. This is a dead reference that will confuse users.
+しかし`TASK.md`というファイルはリポジトリに存在しない。これは無効な参照であり、利用者を混乱させる。
 
-## Context
+### 背景
 
-Discovered during gardener audit on 2026-04-18. TASK.md was likely used in an earlier phase of development and has since been removed, but the references in CLAUDE.md were not cleaned up.
+2026-04-18のgardenerによる監査で発見した。TASK.mdは開発の初期に使われていたが、その後削除され、CLAUDE.md内の参照だけが整理されずに残ったと思われる。

@@ -1,6 +1,5 @@
 ---
-id: "0027"
-title: "SPEC.md directory structure missing render.go"
+title: SPEC.mdのディレクトリ構成にrender.goが載っていない
 type: docs
 priority: low
 status: open
@@ -10,8 +9,8 @@ updated: 2026-04-18
 
 ## Description
 
-SPEC.md Section 10.1 lists the project directory structure but does not include `render.go`, which handles HTML rendering, markdown conversion, and syntax highlighting.
+SPEC.mdの10.1節はプロジェクトのディレクトリ構成を列挙しているが、HTMLレンダリング、Markdown変換、シンタックスハイライトを担う`render.go`が含まれていない。
 
-## Context
+### 背景
 
-Discovered during gardener audit on 2026-04-18. The file was added after the SPEC.md directory structure section was last updated.
+2026-04-18のgardenerによる監査で発見した。このファイルは、SPEC.mdのディレクトリ構成の節が最後に更新された後に追加された。

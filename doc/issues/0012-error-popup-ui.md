@@ -1,6 +1,5 @@
 ---
-id: "0012"
-title: "Add error popup UI for displaying backend errors to users"
+title: バックエンドのエラーをユーザーに表示するエラーポップアップUIを追加する
 type: feature
 priority: medium
 status: open
@@ -10,114 +9,112 @@ updated: 2026-04-18
 
 ## Description
 
-Add a UI component for displaying error messages to users as popup notifications. This is needed for surfacing backend errors (e.g., S3 API errors like 403 Forbidden, 404 Not Found, throttling) in a user-friendly way, but should be generic enough to handle any error type.
+エラーメッセージをポップアップ通知としてユーザーに表示するUIコンポーネントを追加する。バックエンドのエラー（例：S3 APIの403 Forbidden、404 Not Found、スロットリング）をユーザーに分かりやすく伝えるために必要だが、あらゆる種類のエラーを扱える汎用的なものにする。
 
-### Requirements
+### 背景
 
-- Display error messages as a temporary popup/toast notification.
-- Errors should be dismissible (click to close or auto-dismiss after timeout).
-- Support different severity levels (error, warning, info) if needed.
-- Must not block interaction with the rest of the UI.
-- Should be visually distinct and noticeable without being intrusive.
+#0006（S3バックエンド対応）から作成した。S3バックエンドには、APIエラーをユーザーに提示する手段が必要である。エラーの提示方法をS3のissueの中で設計するのでなく、任意のエラー源に使える再利用可能なUIコンポーネントとして、別に追跡する。
 
-## Context
+### 要件
 
-Created from #0006 (S3 backend support) — the S3 backend needs a way to present API errors to users. Rather than designing error presentation within the S3 issue, this is tracked separately as a reusable UI component that can serve any error source.
+- エラーメッセージを一時的なポップアップ／トースト通知として表示する。
+- エラーは閉じられる（クリックで閉じる、またはタイムアウトで自動的に消える）。
+- 必要なら重大度（error、warning、info）を区別できる。
+- UIの他の部分の操作を妨げない。
+- 邪魔にならずに目立つ、視覚的に区別できる見た目にする。
 
-## Implementation Notes
+### 現状のエラー処理
 
-### Current State of Error Handling
+コードベースには、`app.js`（41行目）に単純な`showToast(message)`関数が既にある。重大度が1種類（成功のみ、緑の`#5cb85c`）のトーストを右下に表示し、2.5秒で自動的にフェードアウトする。使われているのはクリップボードへのコピーの確認だけである。
 
-The codebase already has a simple `showToast(message)` function in `app.js` (line 41) that displays a single-severity (success-only, green `#5cb85c`) toast at bottom-right with a fixed 2.5s auto-dismiss and fade-out animation. It is used only for clipboard copy confirmation.
+エラー処理は現在、場当たり的で一貫していない。
+- **EPSプレビューの失敗**：プレビューウィンドウの内容領域に、インラインのエラーメッセージを表示する（トーストではない）。
+- **ファイルの削除**：プレビューウィンドウにインラインで「File has been deleted」と表示する。
+- **ディレクトリ一覧のAPIエラー**：黙って無視される（`loadDirectory`の`if (!r.ok) return []`）。
+- **WebSocketのエラーや切断**：ユーザーに見えるフィードバックなしに、黙って自動再接続する。
 
-Error handling is currently ad-hoc and inconsistent:
-- **EPS preview failure**: Inline error message inside the preview window content area (not a toast).
-- **File deletion**: Inline "File has been deleted" message in the preview window.
-- **Directory listing API errors**: Silently swallowed (`if (!r.ok) return []` in `loadDirectory`).
-- **WebSocket errors/disconnects**: Silent auto-reconnect with no user-visible feedback.
-
-There is no generic mechanism for surfacing errors, warnings, or informational messages to the user.
-
-### Proposed Approach: Extend Existing `showToast()`
-
-Rather than building a new component from scratch, extend the existing `showToast()` function to support severity levels and dismissal. This minimizes code churn while delivering all required functionality.
-
-**API change**: `showToast(message)` becomes `showToast(message, options)` where `options` is an optional object with:
-- `severity`: `"success"` (default, current behavior), `"error"`, `"warning"`, `"info"`
-- `duration`: auto-dismiss timeout in ms (default varies by severity)
-- `dismissible`: whether to show a close button (default: `true` for errors, `false` for success/info)
-
-Existing call sites (`showToast("Copied to clipboard")`) remain unchanged since the second argument is optional.
-
-### Design Decisions Needed (Requires User Input)
-
-The following choices affect UX and visual design and cannot be resolved mechanically:
-
-#### 1. Severity Color Scheme
-
-| Severity | Proposed Color | Rationale |
-|----------|---------------|-----------|
-| success  | `#5cb85c` (current green) | Already in use |
-| error    | `#d9534f` (red) | Matches `#login-error` color in existing CSS |
-| warning  | `#f0ad4e` (amber) | Standard warning color |
-| info     | `#5bc0de` (light blue) | Neutral informational tone |
-
-**Decision**: Are these colors acceptable, or should they match the `#008CBA` brand blue?
-
-#### 2. Auto-Dismiss Duration by Severity
-
-| Severity | Proposed Duration | Rationale |
-|----------|------------------|-----------|
-| success  | 3s (current ~2.5s, round up) | Brief confirmation |
-| info     | 4s | Slightly longer for reading |
-| warning  | 6s | User should notice |
-| error    | No auto-dismiss (manual close only) | Errors should not vanish unread |
-
-**Decision**: Should errors auto-dismiss (e.g., after 10s), or require manual dismissal? Manual dismissal is safer but could accumulate if many errors fire.
-
-#### 3. Toast Stacking and Maximum Count
-
-When multiple toasts appear simultaneously (e.g., rapid S3 errors during a network issue), they need to stack.
-
-**Options**:
-- **(A) Stack vertically upward** from bottom-right, newest on bottom. Simple, standard pattern.
-- **(B) Stack vertically upward**, newest on top. Less conventional but keeps latest error most visible.
-- **(C) Replace** previous toast of same severity. Prevents accumulation but loses history.
-
-**Decision**: Which stacking behavior? Also, should there be a maximum visible count (e.g., 5 toasts, oldest removed when limit exceeded)?
-
-#### 4. Toast Position
-
-Current toast is at `bottom: 20px; right: 20px`. This could overlap with preview windows.
-
-**Options**:
-- **(A) Keep bottom-right** (current position). Standard convention.
-- **(B) Top-right**. More visible, less overlap with content area.
-- **(C) Top-center**. Most prominent, but can feel intrusive.
-
-**Decision**: Keep bottom-right or move?
-
-#### 5. Which Existing Errors to Migrate
-
-Once the toast system is in place, which silent failures should start showing toasts?
-
-| Error Source | Current Behavior | Proposed |
-|---|---|---|
-| Directory listing API failure | Silent (returns empty) | Show error toast |
-| WebSocket disconnect | Silent reconnect | Show warning toast on disconnect, info toast on reconnect |
-| EPS preview 501 | Inline in preview window | Keep inline (contextual, not a toast) |
-| File deleted | Inline in preview window | Keep inline (contextual, not a toast) |
-| Fetch failures (network errors) | Unhandled | Show error toast |
-
-**Decision**: Which of these should be migrated to the new toast system?
+エラー、警告、情報をユーザーに伝える汎用の仕組みはない。
 
 ## Triage
 
-- **Complexity**: medium
-- **Mechanical fix**: no
-- **Requires user decision**: yes
-- **Analysis**: The implementation itself is straightforward -- extend the existing `showToast()` function in `app.js` with severity support, add CSS classes for each severity level, and add an optional close button. The CSS additions are modest (~30-40 lines for severity colors, close button, and stacking). The JS changes are moderate (~40-60 lines to refactor `showToast`, add stacking logic, and a toast container element). However, five design decisions remain unresolved (severity colors, auto-dismiss duration, stacking behavior, position, and which errors to migrate). These are UX/visual choices that require user input before implementation can proceed. No changes are needed to the Go backend -- this is purely a frontend feature. SPEC.md section 7.7 (Toast Notifications) and section 9.2 (Color Palette) will need to be updated once design decisions are made.
-- **Triaged on**: 2026-04-18
+- Complexity: medium
+- Mechanical fix: no
+- Requires user decision: yes
+- Affected files: 3 (frontend/js/app.js, frontend/css/style.css, doc/SPEC.md)
+- Fix strategy: worktree
+- Notes: 実装自体は単純で、`app.js`の既存の`showToast()`を重大度に対応させ、重大度ごとのCSSクラスと任意の閉じるボタンを加えればよい。CSSの追加は控えめ（重大度の色、閉じるボタン、積み重ねで約30〜40行）で、JSの変更は中程度（`showToast`のリファクタリング、積み重ねのロジック、トーストのコンテナ要素で約40〜60行）である。ただし、設計上の決定が5つ未解決のまま残っている（重大度の色、自動で消えるまでの時間、積み重ねの挙動、位置、移行するエラー）。これらはUXと見た目の選択で、実装を進める前にユーザーの判断が必要である。Goのバックエンドの変更は不要で、純粋にフロントエンドの機能である。設計上の決定がされた後に、SPEC.mdの7.7節（Toast Notifications）と9.2節（Color Palette）を更新する必要がある。（2026-04-18時点のトリアージ）
 
-## Resolution
+## Implementation Notes
 
+### 方針案：既存の`showToast()`を拡張する
+
+新しいコンポーネントを一から作らず、既存の`showToast()`関数を拡張して、重大度と閉じる操作に対応させる。これにより、コードの変更を抑えつつ、必要な機能をすべて満たせる。
+
+**APIの変更**：`showToast(message)`を`showToast(message, options)`にする。`options`は省略可能なオブジェクトで、次を持つ。
+- `severity`：`"success"`（既定、現在の動作）、`"error"`、`"warning"`、`"info"`
+- `duration`：自動で消えるまでのタイムアウト（ms、既定値は重大度によって異なる）
+- `dismissible`：閉じるボタンを表示するか（既定は、errorで`true`、success／infoで`false`）
+
+第2引数は省略可能なので、既存の呼び出し箇所（`showToast("Copied to clipboard")`）は変更不要である。
+
+### 設計上の決定事項（ユーザーの判断が必要）
+
+次の選択はUXと見た目に影響し、機械的には決められない。
+
+#### 1. 重大度ごとの配色
+
+| 重大度 | 提案する色 | 理由 |
+|----------|---------------|-----------|
+| success  | `#5cb85c`（現在の緑） | 既に使用中 |
+| error    | `#d9534f`（赤） | 既存のCSSの`#login-error`の色と合う |
+| warning  | `#f0ad4e`（琥珀色） | 標準的な警告色 |
+| info     | `#5bc0de`（水色） | 中立的な情報の色調 |
+
+**決定事項**：この色でよいか、それともブランドの青`#008CBA`に合わせるか。
+
+#### 2. 重大度ごとの自動で消えるまでの時間
+
+| 重大度 | 提案する時間 | 理由 |
+|----------|------------------|-----------|
+| success  | 3秒（現在は約2.5秒、切り上げ） | 短い確認 |
+| info     | 4秒 | 読めるよう少し長め |
+| warning  | 6秒 | ユーザーが気づくべき |
+| error    | 自動では消えない（手動で閉じるのみ） | エラーは読まれないうちに消えるべきでない |
+
+**決定事項**：エラーを自動で消す（例：10秒後）か、手動で閉じるのを必須にするか。手動のほうが安全だが、多数のエラーが発生すると溜まる可能性がある。
+
+#### 3. トーストの積み重ねと最大数
+
+複数のトーストが同時に出る場合（例：ネットワーク障害中にS3のエラーが続けて発生）、積み重ねる必要がある。
+
+**選択肢**：
+- **(A)右下から上方向に積む**。新しいものが最下部。単純で標準的なパターン。
+- **(B)上方向に積む**。新しいものが最上部。一般的ではないが、最新のエラーが最も見やすい。
+- **(C)同じ重大度の前のトーストを置き換える**。溜まるのを防げるが、履歴が失われる。
+
+**決定事項**：どの積み重ね方にするか。また、同時に表示する最大数（例：5つ、超過したら古いものから削除）を設けるか。
+
+#### 4. トーストの位置
+
+現在のトーストは`bottom: 20px; right: 20px`にあり、プレビューウィンドウと重なる可能性がある。
+
+**選択肢**：
+- **(A)右下のまま**（現在の位置）。標準的な慣習。
+- **(B)右上**。より目立ち、内容領域との重なりが少ない。
+- **(C)上部中央**。最も目立つが、邪魔に感じられることがある。
+
+**決定事項**：右下のままにするか、移すか。
+
+#### 5. 移行する既存のエラー
+
+トーストの仕組みができたら、黙って失敗している処理のうち、どれからトーストを表示し始めるか。
+
+| エラーの発生源 | 現在の動作 | 提案 |
+|---|---|---|
+| ディレクトリ一覧のAPIの失敗 | 黙って無視（空を返す） | エラートーストを表示 |
+| WebSocketの切断 | 黙って再接続 | 切断時に警告トースト、再接続時に情報トーストを表示 |
+| EPSプレビューの501 | プレビューウィンドウ内にインライン | インラインのまま（文脈に即した表示でトーストではない） |
+| ファイルの削除 | プレビューウィンドウ内にインライン | インラインのまま（文脈に即した表示でトーストではない） |
+| fetchの失敗（ネットワークエラー） | 未処理 | エラートーストを表示 |
+
+**決定事項**：このうちどれを新しいトーストの仕組みに移行するか。

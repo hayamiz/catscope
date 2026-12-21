@@ -1,6 +1,5 @@
 ---
-id: "0006"
-title: "Support S3 buckets as a browsable backend via --directory"
+title: --directoryでS3バケットを閲覧可能なバックエンドとしてサポートする
 type: feature
 priority: low
 status: open
@@ -10,134 +9,124 @@ updated: 2026-04-18
 
 ## Description
 
-Allow the `--directory` option to accept an S3 URI (`s3://<bucket>/path/to/dir`), enabling catscope to browse and preview files stored in S3 buckets.
+`--directory`オプションでS3 URI（`s3://<bucket>/path/to/dir`）を指定できるようにし、catscopeでS3バケット上のファイルを閲覧・プレビューできるようにする。
 
-### Architecture
+### 背景
 
-Introduce a **storage backend abstraction** with two implementations:
+catscopeは現在、ローカルファイルシステムに限られている。S3に対応すれば、結果・ログ・データセットがS3に書き出されることの多いデータサイエンスやMLパイプラインで、クラウドストレージ上のデータや成果物を閲覧する用途に使える。
 
-1. **Filesystem backend** (existing) — serves files from the local filesystem using `os` and `filepath`. This is the current behavior.
-2. **S3 backend** (new) — serves files from an S3 bucket using the AWS SDK for Go.
+これは新しい依存（AWS SDK）とバックエンドの抽象化層を導入する大きな機能である。ローカルファイルシステム向けの中核機能が安定した後に実装すべきである。
 
-The backend is selected based on the `--directory` argument:
-- Starts with `s3://` → S3 backend
-- Otherwise → filesystem backend
+### アーキテクチャ
 
-The backend interface should provide operations needed by the existing handlers: list directory, read file, stat file, etc.
+**ストレージバックエンドの抽象化**を導入し、2つの実装を持たせる。
 
-### File change notifications
+1. **ファイルシステムバックエンド**（既存）— `os`と`filepath`を使い、ローカルファイルシステムからファイルを配信する。現在の動作である。
+2. **S3バックエンド**（新規）— AWS SDK for Goを使い、S3バケットからファイルを配信する。
 
-- **Investigation needed**: Determine whether S3 provides an event-based mechanism (e.g., S3 Event Notifications via SQS/SNS, or S3 EventBridge) that could be used for real-time change detection from catscope.
-- **Likely outcome**: S3 event APIs require additional AWS infrastructure (SQS queues, EventBridge rules) and are not practical to set up transparently from a CLI tool. Polling is possible but adds cost and latency.
-- **Pragmatic approach**: Since S3 files are updated infrequently, implement a **manual reload button** in the UI instead of automatic live reload. The WebSocket-based file watcher would be disabled for S3-backed directories.
+バックエンドは`--directory`の引数で選ぶ。
+- `s3://`で始まる場合 → S3バックエンド
+- それ以外 → ファイルシステムバックエンド
 
-### Authentication scope (initial)
+バックエンドのインターフェースは、既存のハンドラが必要とする操作（ディレクトリ一覧、ファイル読み込み、ファイルのstatなど）を備える。
 
-For the initial implementation, do **not** implement explicit credential configuration. Rely on:
-- **IAM roles** (e.g., EC2 instance role, ECS task role) — the standard AWS SDK credential chain.
-- **Environment variables** (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) — already supported by the SDK default credential provider.
-- **Public buckets** — no credentials needed.
+### ファイル変更の通知
 
-Explicit credential options (profiles, assume-role, etc.) can be added later if needed.
+- **要調査**：S3にイベントベースの仕組み（S3 Event NotificationsとSQS/SNSの組み合わせ、S3 EventBridgeなど）があり、catscopeからリアルタイムの変更検知に使えるかを確かめる。
+- **想定される結論**：S3のイベントAPIは追加のAWSインフラ（SQSキュー、EventBridgeルール）が必要で、CLIツールから透過的に設定するのは現実的でない。ポーリングは可能だが、コストと遅延が増える。
+- **現実的な方針**：S3のファイルは更新頻度が低いため、自動のライブリロードに代えて、UIに**手動のリロードボタン**を実装する。S3を使うディレクトリでは、WebSocketベースのファイル監視を無効にする。
 
-### Key implementation details
+### 認証の範囲（初期）
 
-- Add `github.com/aws/aws-sdk-go-v2` as a dependency.
-- The S3 backend should map S3 object key prefixes to directory listings (S3 has no real directories, only key prefixes with `/` delimiters).
-- File download and preview should stream S3 objects via `GetObject`.
-- Path security validation must be adapted for S3 keys (no `..` traversal, prefix must stay within the specified path).
+初期実装では、明示的な認証情報の設定は実装しない。次に任せる。
+- **IAMロール**（EC2インスタンスロール、ECSタスクロールなど）— AWS SDK標準の認証情報チェーン。
+- **環境変数**（`AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`）— SDKの既定の認証情報プロバイダが既に対応している。
+- **公開バケット** — 認証情報は不要。
 
-## Context
+明示的な認証オプション（プロファイル、assume-roleなど）は、必要になった時点で追加してよい。
 
-Catscope is currently limited to local filesystems. Supporting S3 would make it useful for browsing data and artifacts stored in cloud storage — a common scenario in data science and ML pipelines where results, logs, or datasets are written to S3.
+### 実装の要点
 
-This is a significant feature that introduces a new dependency (AWS SDK) and a backend abstraction layer. It should be implemented after the core local-filesystem features are stable.
-
-## Implementation Notes
-
-### Phase 1: Backend Abstraction
-Define a `Backend` interface (`Stat`, `ReadFile`, `ReadDir`, `Join`, `Base`, `Ext`). Create `FilesystemBackend` wrapping existing code. Refactor handlers to accept backend instead of bare `topDir`.
-
-### Phase 2: S3 Backend
-Add AWS SDK v2. Implement `S3Backend`: parse `s3://bucket/prefix`, use `ListObjectsV2` for directory listing, `GetObject` for file streaming, `HeadObject` for stat. Adapt path security for S3 key prefixes.
-
-### Phase 3: File Watching
-Disable `fsnotify` watcher for S3. Add manual reload button in frontend UI. Document limitations in SPEC.
-
-### Resolved decision points
-
-1. **MVP scope** — read-only with no live updates
-2. **Credentials** — default AWS SDK chain + optional `--aws-profile` flag
-3. **UI indicator** — header shows `[S3 icon] [mounting path]` next to version string
-4. **Error presentation** — deferred to a separate error popup UI issue
-5. **Priority** — low, not urgent
-
-### Caching strategy analysis
-
-Evaluated four approaches for S3 directory listing caching:
-
-| Approach | Complexity | API Cost | Latency | Staleness |
-|---|---|---|---|---|
-| No cache | Trivial | Highest | 50-200ms per click | Never |
-| TTL cache (30s-5min) | Low-medium | Moderate | Fast within TTL | Implicit, unpredictable |
-| Cache until reload | Low | Lowest | Fast after first load | Explicit, user-controlled |
-| Hybrid (TTL + reload) | Medium | Low-moderate | Fast | Brief, mitigated |
-
-**Recommendation: Cache until manual reload.**
-
-Rationale:
-- Natural fit — no-live-updates design already requires a reload button, which doubles as cache invalidation
-- Simplest implementation (~30 lines: `sync.Map` keyed by prefix, `Clear()` on reload)
-- Best UX — instant navigation after first load, staleness is explicit and user-controlled
-- Lowest API cost — each prefix fetched exactly once per reload cycle
-- Memory is not a concern — prefix-delimited listings are small even for large buckets
-- Reload clears entire cache (not just current prefix) for a simple mental model
+- 依存に`github.com/aws/aws-sdk-go-v2`を追加する。
+- S3バックエンドは、S3のオブジェクトキーのプレフィックスをディレクトリ一覧に対応づける（S3に実際のディレクトリはなく、区切り文字`/`を持つキーのプレフィックスがあるだけである）。
+- ファイルのダウンロードとプレビューは、`GetObject`でS3オブジェクトをストリーミングする。
+- パスのセキュリティ検証をS3のキーに合わせる（`..`によるトラバーサルを禁止し、プレフィックスが指定されたパスの内側にとどまるようにする）。
 
 ## Triage
 
-- **Complexity**: high
-- **Mechanical fix**: no
-- **Requires user decision**: no
-- **Analysis**:
+- Complexity: high
+- Mechanical fix: no
+- Requires user decision: no
+- Affected files: 15 (main.go, server.go, watcher.go, pathutil.go, go.mod, frontend/js/app.js, frontend/index.html, frontend/css/style.css, doc/SPEC.md, 新規のバックエンド実装とそのテスト)
+- Fix strategy: worktree
+- Notes: 設計上の決定事項はすべて解決済みだが、機械的な修正ではなく、大規模なアーキテクチャのリファクタリングと新機能の実装である。変更はほぼすべての本番ソースファイルに及ぶ。優先度は低く、ローカルファイルシステム向けの中核機能が十分に安定してテストされるまで先送りする。見積もりは変更10ファイル以上、新規コード1000行以上で、大きな依存も加わる。（2026-04-18時点のトリアージ）
 
-  All design decisions are resolved, but this is not a mechanical fix — it is a large-scale architectural refactor plus new feature implementation. The scope touches nearly every production source file.
+  **ソースレビューによるコード単位の影響評価：**
 
-  **Code-level impact assessment (from source review):**
+  1. **`main.go`** — `--directory`の値は`filepath.Abs`、`filepath.EvalSymlinks`、`os.Stat`を通るが、これらはすべてファイルシステム固有である。`s3://`のURIはこの処理より前に検出し、S3用の初期化フローへ振り分ける必要がある。新しい`--aws-profile`フラグも追加する。
 
-  1. **`main.go`** — The `--directory` flag value goes through `filepath.Abs`, `filepath.EvalSymlinks`, and `os.Stat`, all of which are filesystem-specific. An `s3://` URI would need to be detected before this path and routed to an S3-specific initialization flow. A new `--aws-profile` flag must be added.
+  2. **`server.go`** — データを配信する6つのハンドラ（`handleFile`、`handlePreview`、`handleSave`、`handleLsdir`、`handleWebSocket`、`handleAssets`）はいずれも`topDir string`を受け取り、`os.Stat`、`os.ReadDir`、`filepath.Join`、`http.ServeFile`を直接使っている。それぞれ`Backend`インターフェース経由の呼び出しにリファクタリングする必要がある。`handlePreview`は、ローカルファイルシステムを読む`convertEPSToPNG`も呼ぶため、S3ではEPS変換を無効にするか、S3向けに調整する必要がある。
 
-  2. **`server.go`** — All six data-serving handlers (`handleFile`, `handlePreview`, `handleSave`, `handleLsdir`, `handleWebSocket`, `handleAssets`) take `topDir string` and use `os.Stat`, `os.ReadDir`, `filepath.Join`, `http.ServeFile` directly. Each must be refactored to call through a `Backend` interface instead. `handlePreview` also calls `convertEPSToPNG` which reads from the local filesystem — EPS conversion would need to be disabled or adapted for S3.
+  3. **`watcher.go`** — `newWatcherHub()`は`fsnotify.Watcher`を作り、失敗するとpanicする。S3では何もしないwatcher hub（またはnilを許容する経路）が必要である。`handleWebSocket`ハンドラは、ファイル監視がない状態を適切に扱う必要があり、watch/unwatchメッセージを無視するか、WebSocketエンドポイント自体を開かないようにする。
 
-  3. **`watcher.go`** — `newWatcherHub()` creates an `fsnotify.Watcher` and panics on failure. For S3, a no-op watcher hub (or a nil-safe path) is needed. The `handleWebSocket` handler must gracefully handle the absence of file watching — either by ignoring watch/unwatch messages or by not opening the WebSocket endpoint at all.
+  4. **`pathutil.go`** — `resolvePath()`は、パスのセキュリティを`filepath.Join`と`filepath.EvalSymlinks`で担保している。S3のキーのプレフィックス検証にはまったく別の方法が必要である（シンボリックリンクなし、`..`によるトラバーサルなし、文字列のキーに対するプレフィックスの包含チェック）。
 
-  4. **`pathutil.go`** — `resolvePath()` uses `filepath.Join` + `filepath.EvalSymlinks` for path security. S3 key-prefix validation needs an entirely different approach (no symlinks, no `..` traversal, prefix containment check on string keys).
+  5. **`go.mod`** — 現在の外部依存は2つだけである。`aws-sdk-go-v2`を加えると、推移的な依存モジュールが10以上（core、config、credentials、service/s3など）増え、依存の規模が大きく増える。
 
-  5. **`go.mod`** — Currently only 2 external deps. Adding `aws-sdk-go-v2` brings in ~10+ transitive modules (core, config, credentials, service/s3, etc.), significantly increasing the dependency footprint.
+  6. **フロントエンド（`app.js`、`index.html`、`style.css`）** — 手動のリロードボタン（S3にはファイルイベントがない）、`[S3 icon] [mounting path]`を表示するヘッダの表示、S3モードでのWebSocket再接続ロジックの条件付き無効化が必要である。
 
-  6. **Frontend (`app.js`, `index.html`, `style.css`)** — Needs a manual reload button (S3 has no live file events), a header indicator showing `[S3 icon] [mounting path]`, and conditional disabling of WebSocket reconnect logic when in S3 mode.
+  **見積もられる作業項目：**
+  - `Backend`インターフェースの定義（約6メソッド：Stat、ReadDir、Open、Join、Base、Ext）
+  - 既存の`os`／`filepath`呼び出しを包む`FilesystemBackend`の実装
+  - `S3Backend`の実装（ListObjectsV2、GetObject、HeadObject、キーのプレフィックスのセキュリティ）
+  - リロードまでキャッシュする仕組みの実装（プレフィックスをキーとする`sync.Map`、リロード時に`Clear`）
+  - `topDir string`に代えて`Backend`を受け取るよう、すべてのハンドラをリファクタリング
+  - S3モード用の何もしないwatcher hubの作成
+  - `main.go`への`--aws-profile` CLIフラグとS3 URIの検出の追加
+  - フロントエンド：リロードボタン、ヘッダの表示、WebSocketの条件付き動作
+  - S3Backendのテスト（S3クライアントのモックを使う見込み）とハンドラのテストの更新
+  - SPEC.mdへのS3バックエンドの記述の追加
 
-  **Estimated work items:**
-  - Define `Backend` interface (~6 methods: Stat, ReadDir, Open, Join, Base, Ext)
-  - Implement `FilesystemBackend` wrapping existing `os`/`filepath` calls
-  - Implement `S3Backend` (ListObjectsV2, GetObject, HeadObject, key-prefix security)
-  - Implement cache-until-reload (sync.Map keyed by prefix, Clear on reload)
-  - Refactor all handlers to accept `Backend` instead of `topDir string`
-  - Create no-op watcher hub for S3 mode
-  - Add `--aws-profile` CLI flag and S3 URI detection in `main.go`
-  - Frontend: reload button, header indicator, conditional WebSocket behavior
-  - Tests for S3Backend (likely with mocked S3 client), updated handler tests
-  - Update SPEC.md with S3 backend documentation
+## Implementation Notes
 
-  **Verdict**: Implementation is unambiguous (all design points resolved) but large — estimated 10+ files changed, 1000+ lines of new code, and a major new dependency. Priority is low; defer until core local-filesystem features are fully stable and tested.
+### Phase 1：バックエンドの抽象化
 
-- **Triaged on**: 2026-04-18
+`Backend`インターフェース（`Stat`、`ReadFile`、`ReadDir`、`Join`、`Base`、`Ext`）を定義する。既存のコードを包む`FilesystemBackend`を作る。ハンドラが、素の`topDir`でなくバックエンドを受け取るようにリファクタリングする。
 
-## Resolution
+### Phase 2：S3バックエンド
 
-- read-only with no live updates でOK
-- cache S3 directory listings? For how long? については caching strategy とそのメリット・デメリットをより深く検討してください
-- credential は `--aws-profile` で指定可能(optional)。指定が無い場合には role を assume するか、 public なバケットをassumeする
-- error presentation は、エラーをポップアップ表示するUIを検討するissueを新たに作成してそちらで検討する
-- UI indicator: ヘッダの Catscope vX.Y.Z の横に、 [icon: S3 or File] [text: mouting path] の形式で表示する
-- Priority は low でまだ実装を急がない。
+AWS SDK v2を追加する。`S3Backend`を実装する。`s3://bucket/prefix`を解析し、ディレクトリ一覧には`ListObjectsV2`、ファイルのストリーミングには`GetObject`、statには`HeadObject`を使う。パスのセキュリティをS3のキーのプレフィックスに合わせる。
 
+### Phase 3：ファイル監視
+
+S3では`fsnotify`の監視を無効にする。フロントエンドのUIに手動のリロードボタンを加える。制約をSPECに記載する。
+
+### キャッシュ戦略の分析
+
+S3のディレクトリ一覧をキャッシュする4つの方式を評価した。
+
+| 方式 | 複雑さ | APIコスト | レイテンシ | 古さ |
+|---|---|---|---|---|
+| キャッシュなし | ごく低い | 最も高い | クリックごとに50〜200ms | なし |
+| TTLキャッシュ（30秒〜5分） | 低〜中 | 中程度 | TTL内は高速 | 暗黙的で予測できない |
+| リロードまでキャッシュ | 低い | 最も低い | 初回読み込み後は高速 | 明示的でユーザーが制御 |
+| ハイブリッド（TTL＋リロード） | 中 | 低〜中 | 高速 | 短く、緩和される |
+
+**推奨：手動リロードまでキャッシュする。**
+
+理由：
+- 自然に合う — ライブ更新なしの設計で既にリロードボタンが必要であり、それがキャッシュの無効化を兼ねる
+- 実装が最も単純（約30行：プレフィックスをキーとする`sync.Map`、リロード時に`Clear()`）
+- UXが最もよい — 初回読み込み後は即座に移動でき、古さは明示的でユーザーが制御できる
+- APIコストが最も低い — 各プレフィックスはリロードの1サイクルにつき1回だけ取得される
+- メモリは問題にならない — プレフィックスで区切った一覧は、大きなバケットでも小さい
+- リロードは（現在のプレフィックスだけでなく）キャッシュ全体を消す。メンタルモデルが単純になる
+
+### 決定事項
+
+1. **MVPの範囲** — 読み取り専用で、ライブ更新なし（read-only with no live updatesでよい）
+2. **認証情報** — AWS SDKの既定のチェーンに、任意の`--aws-profile`フラグを加える。指定がなければロールをassumeするか、公開バケットとして扱う。
+3. **UIの表示** — ヘッダの「Catscope vX.Y.Z」の横に、`[アイコン：S3またはFile] [テキスト：マウントパス]`の形式で表示する。
+4. **エラーの表示** — エラーをポップアップ表示するUIを検討するissueを新たに作成し、そちらで検討する（#0012）。
+5. **優先度** — low。まだ実装を急がない。
+6. **キャッシュ** — S3のディレクトリ一覧をキャッシュするか、するならどのくらいの期間かについては、キャッシュ戦略とそのメリット・デメリットをより深く検討する（上の「キャッシュ戦略の分析」）。

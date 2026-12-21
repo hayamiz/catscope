@@ -1,6 +1,5 @@
 ---
-id: "0030"
-title: "Add deny rules in .claude/settings.json for sensitive files"
+title: .claude/settings.jsonに機密ファイル向けのdenyルールを追加する
 type: chore
 priority: high
 status: open
@@ -10,16 +9,16 @@ updated: 2026-04-18
 
 ## Description
 
-`.claude/settings.json` currently has an empty `allow` list and no `deny` rules. Add explicit deny rules to prevent Claude Code from reading or writing sensitive files such as:
+`.claude/settings.json`は現在、`allow`リストが空で、`deny`ルールもない。Claude Codeが次のような機密ファイルを読み書きしないよう、明示的なdenyルールを追加する。
 
-- `.env*` — Environment variable files with secrets
-- `*.pem`, `*.key` — Private keys
-- `credentials.json`, `secrets.json` — Credential stores
-- `**/id_rsa`, `**/id_ed25519` — SSH private keys
-- `**/.aws/credentials` — AWS credentials
+- `.env*` — 秘密情報を含む環境変数ファイル
+- `*.pem`、`*.key` — 秘密鍵
+- `credentials.json`、`secrets.json` — 認証情報の保管ファイル
+- `**/id_rsa`、`**/id_ed25519` — SSHの秘密鍵
+- `**/.aws/credentials` — AWSの認証情報
 
-This provides a safety net against accidental exposure of secrets through Claude Code operations, even if such files are added to the project directory in the future.
+これは、将来そうしたファイルがプロジェクトのディレクトリに置かれた場合でも、Claude Codeの操作を通じて秘密情報が誤って露出することを防ぐ安全策になる。
 
-## Context
+### 背景
 
-Identified during gardener audit on 2026-04-18. The current `.claude/settings.json` has no deny rules configured. Adding deny rules is a defense-in-depth measure that complements `.gitignore` protections.
+2026-04-18のgardenerによる監査で特定した。現在の`.claude/settings.json`にはdenyルールが設定されていない。denyルールの追加は、`.gitignore`による保護を補完する多層防御の措置である。

@@ -1,6 +1,5 @@
 ---
-id: "0023"
-title: "CLAUDE.md project structure missing source files"
+title: CLAUDE.mdのプロジェクト構成にソースファイルが載っていない
 type: docs
 priority: high
 status: open
@@ -10,18 +9,18 @@ updated: 2026-04-18
 
 ## Description
 
-The project structure tree in CLAUDE.md is missing several source files that exist in the repository:
+CLAUDE.mdのプロジェクト構成のツリーに、リポジトリに存在する次のソースファイルが載っていない。
 
-- `auth.go` — Authentication (password protection)
-- `render.go` — HTML rendering, markdown, syntax highlighting
-- `mimetype.go` — MIME type detection
-- `updater.go` — Self-update mechanism
+- `auth.go` — 認証（パスワード保護）
+- `render.go` — HTMLレンダリング、Markdown、シンタックスハイライト
+- `mimetype.go` — MIMEタイプの判定
+- `updater.go` — 自己更新の仕組み
 
-Also missing from the frontend section:
+frontendの部分にも次が載っていない。
 
-- `frontend/login.html` — Login page for authentication
-- `frontend/fonts/` — Web fonts directory (FiraCode, UbuntuMono, VictorMono)
+- `frontend/login.html` — 認証用のログインページ
+- `frontend/fonts/` — Webフォントのディレクトリ（FiraCode、UbuntuMono、VictorMono）
 
-## Context
+### 背景
 
-Discovered during gardener audit on 2026-04-18. The project structure tree in CLAUDE.md lines 40–66 was written before these modules were added. Developers reading CLAUDE.md will get an incomplete picture of the codebase.
+2026-04-18のgardenerによる監査で発見した。CLAUDE.mdの40〜66行目のプロジェクト構成のツリーは、これらのモジュールが追加される前に書かれたものである。CLAUDE.mdを読んだ開発者は、コードベースの全体像を不完全にしか把握できない。

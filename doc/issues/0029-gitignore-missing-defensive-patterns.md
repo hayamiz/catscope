@@ -1,6 +1,5 @@
 ---
-id: "0029"
-title: ".gitignore missing defensive patterns for sensitive files"
+title: .gitignoreに機密ファイル向けの防御的なパターンが足りない
 type: chore
 priority: medium
 status: open
@@ -10,14 +9,14 @@ updated: 2026-04-18
 
 ## Description
 
-The current `.gitignore` does not include defense-in-depth patterns for common sensitive file types:
+現在の`.gitignore`には、一般的な機密ファイルの種類に対する多層防御のパターンが含まれていない。
 
-- `.env*` — Environment variable files
-- `*.pem`, `*.key` — TLS/SSH private keys
-- `credentials.json`, `secrets.json` — Credential files
+- `.env*` — 環境変数ファイル
+- `*.pem`、`*.key` — TLS／SSHの秘密鍵
+- `credentials.json`、`secrets.json` — 認証情報のファイル
 
-While no such files currently exist in the repository, adding these patterns prevents accidental commits in the future.
+現時点でリポジトリにこうしたファイルは存在しないが、これらのパターンを加えておけば、将来の誤コミットを防げる。
 
-## Context
+### 背景
 
-Discovered during gardener audit on 2026-04-18. This is a preventive measure, not a response to an existing leak.
+2026-04-18のgardenerによる監査で発見した。これは既存の漏えいへの対応ではなく、予防策である。

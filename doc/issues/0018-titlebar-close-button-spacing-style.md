@@ -1,6 +1,5 @@
 ---
-id: "0018"
-title: "Improve title bar close button spacing and appearance"
+title: タイトルバーの閉じるボタンの間隔と見た目を改善する
 type: enhancement
 priority: medium
 status: open
@@ -10,21 +9,21 @@ updated: 2026-04-18
 
 ## Description
 
-Two related UX problems with the file window title bar buttons:
+ファイルウィンドウのタイトルバーのボタンに、関連する2つのUX上の問題がある。
 
-### 1. Insufficient spacing between action buttons and the close button
+### 1. アクションボタンと閉じるボタンの間隔が足りない
 
-The copy button, pretty-print toggle button, and the close button are all packed tightly together in the title bar. This makes it easy to accidentally click the close button when intending to click copy or toggle. There should be approximately one button-width of margin separating the close button from the other action buttons.
+コピーボタン、pretty-printのトグルボタン、閉じるボタンがタイトルバーの中で密に並んでいる。そのため、コピーやトグルを押すつもりで、誤って閉じるボタンを押しやすい。閉じるボタンと他のアクションボタンの間に、ボタン1つ分ほどの余白を設ける。
 
-### 2. Close button is too small and has an unclear clickable area
+### 2. 閉じるボタンが小さく、クリックできる範囲が分かりにくい
 
-The current per-window close button (`closeBtn` in `app.js:265-268`) uses a bare `.btn` class with a small SVG icon (`close.svg`). The clickable area is not visually obvious, making it hard to target. In contrast, the workspace-level "Close All" button introduced in #0004 uses the `.header-btn` class, which has a clearer visual style with defined padding, border-radius, and hover effects.
+ウィンドウごとの閉じるボタン（`app.js:265-268`の`closeBtn`）は、素の`.btn`クラスと小さなSVGアイコン（`close.svg`）を使っている。クリックできる範囲が視覚的に分かりにくく、狙いにくい。一方、#0004で導入されたワークスペース単位の「Close All」ボタンは`.header-btn`クラスを使っており、余白、border-radius、ホバー効果が定義された、より明確な見た目になっている。
 
-The per-window close button should adopt the same visual style as the `.header-btn` class used by the workspace-level buttons, so that all close-related buttons in the application have a consistent, clearly clickable appearance.
+ウィンドウごとの閉じるボタンも、ワークスペース単位のボタンが使う`.header-btn`クラスと同じ見た目にし、アプリケーション内の閉じる系のボタンがすべて一貫して、はっきりクリックできると分かる見た目になるようにする。
 
-## Context
+### 背景
 
-The title bar buttons are constructed in `frontend/js/app.js` around lines 230-273 in `PreviewWindow.prototype.init`. The close button is appended last in the title bar:
+タイトルバーのボタンは、`frontend/js/app.js`の`PreviewWindow.prototype.init`の230〜273行目付近で構築される。閉じるボタンはタイトルバーの最後に追加される。
 
 ```js
 var closeBtn = document.createElement("button");
@@ -33,23 +32,21 @@ closeBtn.title = "Close";
 closeBtn.innerHTML = '<img src="/assets/icons/close.svg" alt="Close">';
 ```
 
-The `.header-btn` style (defined in `frontend/css/style.css:125-143`) provides consistent padding, border-radius, opacity transitions, and hover effects — the same treatment should be applied to the per-window close button.
+`.header-btn`のスタイル（`frontend/css/style.css:125-143`で定義）は、余白、border-radius、不透明度のトランジション、ホバー効果を一貫して備える。ウィンドウごとの閉じるボタンにも同じ扱いを適用する。
 
-### Changes needed
+### 必要な変更
 
-1. **CSS**: Add a margin-left (approximately one button-width, e.g., `margin-left: 8px` or similar) to the close button in the title bar to visually separate it from adjacent action buttons.
-2. **CSS/JS**: Update the close button's class or styling to match the `.header-btn` appearance (padding, border-radius, hover effect), or create a shared style that both can use.
-3. **Files affected**:
-   - `frontend/js/app.js` — close button class/style in `PreviewWindow.prototype.init`
-   - `frontend/css/style.css` — title bar button styles
+1. **CSS**：タイトルバーの閉じるボタンに`margin-left`（ボタン1つ分ほど。例：`margin-left: 8px`など）を加え、隣のアクションボタンから視覚的に離す。
+2. **CSS／JS**：閉じるボタンのクラスやスタイルを`.header-btn`の見た目（余白、border-radius、ホバー効果）に合わせる。または、両方が使える共通のスタイルを作る。
+3. **影響を受けるファイル**：
+   - `frontend/js/app.js` — `PreviewWindow.prototype.init`内の閉じるボタンのクラスとスタイル
+   - `frontend/css/style.css` — タイトルバーのボタンのスタイル
 
 ## Triage
 
-- **Complexity**: low
-- **Mechanical fix**: yes (partially)
-- **Requires user decision**: yes (minor)
-- **Analysis**: All title bar buttons (copy, render-toggle, close) use class `btn` with 20x20px size and 4px left margin. The spacing fix (increase `margin-left` on the close button) is mechanical. However, the issue also proposes matching `.header-btn` styling, which raises a minor design question: should the close button be made larger (e.g., 25x25px) for prominence, or keep 20px with better visual styling? The CSS/JS changes are small — add a specific class to the close button in `app.js:266` and add corresponding CSS rules for spacing and hover effects.
-- **Triaged on**: 2026-04-18
-
-## Resolution
-
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: yes
+- Affected files: 2 (frontend/js/app.js, frontend/css/style.css)
+- Fix strategy: worktree
+- Notes: タイトルバーのボタン（コピー、レンダリングのトグル、閉じる）はいずれもクラス`btn`で、サイズは20x20px、左マージンは4pxである。間隔の修正（閉じるボタンの`margin-left`を増やす）は機械的に行える（機械的な修正は一部のみ）。ただし、`.header-btn`のスタイルに合わせる提案には、軽微な設計上の問いがある。目立たせるために閉じるボタンを大きく（例：25x25px）するか、20pxのまま見た目のスタイルを改善するかである（ユーザーの判断は軽微）。CSS／JSの変更は小さく、`app.js:266`で閉じるボタンに専用のクラスを加え、間隔とホバー効果のCSSルールを追加すればよい。（2026-04-18時点のトリアージ）

@@ -1,6 +1,5 @@
 ---
-id: "0022"
-title: "Enable pretty-print by default and add more programming language extensions"
+title: pretty-printを既定でオンにし、プログラミング言語の拡張子を追加する
 type: enhancement
 priority: medium
 status: open
@@ -10,15 +9,21 @@ updated: 2026-04-18
 
 ## Description
 
-Two related changes to the pretty-print (render toggle) feature:
+pretty-print（レンダリング切り替え）機能について、関連する2つの変更を行う。
 
-### 1. Default pretty-print to ON
+### 背景
 
-Currently `prettyMode` defaults to `false` in `PreviewWindow`. Change it to default to `true` so that renderable files are shown in pretty-printed mode when first opened. Users can still toggle it off with the existing button.
+pretty-printモードは、`/render/`エンドポイントによってソースコードファイルをシンタックスハイライト付きで表示する。既定でオンにすると、多くのユーザーがコードを整形された形で見ることを期待するため、導入直後の使い勝手が良くなる。拡張子の一覧は、開発サーバでよく見かける主要なプログラミング言語を網羅できる程度に広くする。
 
-### 2. Add missing programming language extensions to RENDERABLE_EXTENSIONS
+renderエンドポイントは、あらゆるテキストファイルのハイライトにすでに対応している。したがって`RENDERABLE_EXTENSIONS`に拡張子を加えると、それらのファイル種別で切り替えボタンが有効になり、既定のレンダリングが行われるようになる。
 
-The current list in `frontend/js/app.js` is:
+### 1. pretty-printを既定でオンにする
+
+現在、`PreviewWindow`では`prettyMode`の既定値が`false`である。これを`true`にして、レンダリング可能なファイルを最初に開いたときからpretty-printモードで表示する。ユーザーは既存のボタンで引き続きオフに切り替えられる。
+
+### 2. 不足しているプログラミング言語の拡張子を`RENDERABLE_EXTENSIONS`に追加する
+
+`frontend/js/app.js`の現在の一覧は次のとおり。
 
 ```
 .md, .json, .yaml, .yml,
@@ -26,13 +31,13 @@ The current list in `frontend/js/app.js` is:
 .toml, .log, .txt, .csv, .tsv
 ```
 
-**Definitely add** (requested by user):
-- `.cpp`, `.hpp` — C++
-- `.h` — C/C++ headers
+**必ず追加するもの**（ユーザーの要望）：
+- `.cpp`、`.hpp` — C++
+- `.h` — C/C++のヘッダ
 
-**Proposed additions** (awaiting user confirmation):
+**追加を提案するもの**（ユーザーの確認待ち）：
 
-#### Systems programming / compiled languages
+#### システムプログラミング／コンパイル言語
 - `.rs` — Rust
 - `.zig` — Zig
 - `.nim` — Nim
@@ -42,69 +47,59 @@ The current list in `frontend/js/app.js` is:
 - `.hare` — Hare
 - `.c3` — C3
 - `.d` — D
-- `.ada`, `.adb`, `.ads` — Ada
-- `.f90`, `.f95`, `.f03`, `.f08` — Modern Fortran
+- `.ada`、`.adb`、`.ads` — Ada
+- `.f90`、`.f95`、`.f03`、`.f08` — 現代的なFortran
 - `.swift` — Swift
 - `.m` — Objective-C
 - `.mm` — Objective-C++
 - `.java` — Java
 - `.cs` — C#
-- `.kt`, `.kts` — Kotlin
+- `.kt`、`.kts` — Kotlin
 - `.scala` — Scala
 - `.dart` — Dart
 - `.v` — V / Vlang
 
-#### Scripting / dynamic languages
-- `.ts`, `.tsx`, `.jsx` — TypeScript / React JSX
+#### スクリプト／動的言語
+- `.ts`、`.tsx`、`.jsx` — TypeScript / React JSX
 - `.rb` — Ruby
 - `.php` — PHP
-- `.pl`, `.pm` — Perl
+- `.pl`、`.pm` — Perl
 - `.lua` — Lua
-- `.r`, `.R` — R
+- `.r`、`.R` — R
 - `.jl` — Julia
-- `.sh`, `.bash`, `.zsh` — Shell scripts
+- `.sh`、`.bash`、`.zsh` — シェルスクリプト
 - `.ps1` — PowerShell
-- `.fish` — Fish shell
+- `.fish` — Fishシェル
 
-#### Functional languages
+#### 関数型言語
 - `.hs` — Haskell
-- `.ml`, `.mli` — OCaml
-- `.fs`, `.fsi`, `.fsx` — F#
-- `.ex`, `.exs` — Elixir
-- `.erl`, `.hrl` — Erlang
-- `.clj`, `.cljs`, `.cljc` — Clojure
-- `.lisp`, `.cl` — Common Lisp
-- `.scm`, `.ss` — Scheme
+- `.ml`、`.mli` — OCaml
+- `.fs`、`.fsi`、`.fsx` — F#
+- `.ex`、`.exs` — Elixir
+- `.erl`、`.hrl` — Erlang
+- `.clj`、`.cljs`、`.cljc` — Clojure
+- `.lisp`、`.cl` — Common Lisp
+- `.scm`、`.ss` — Scheme
 - `.rkt` — Racket
 - `.el` — Emacs Lisp
 - `.gleam` — Gleam
 
-#### WebAssembly / low-level IR
-- `.wat`, `.wast` — WebAssembly text format
+#### WebAssembly／低レベル中間表現
+- `.wat`、`.wast` — WebAssemblyテキスト形式
 - `.ll` — LLVM IR
-- `.s`, `.S`, `.asm` — Assembly
+- `.s`、`.S`、`.asm` — アセンブリ
 
-#### Config / Infrastructure / Data
-- `.tf`, `.hcl` — Terraform / HCL
+#### 設定／インフラ／データ
+- `.tf`、`.hcl` — Terraform / HCL
 - `.proto` — Protocol Buffers
-- `.graphql`, `.gql` — GraphQL
+- `.graphql`、`.gql` — GraphQL
 - `.dockerfile` — Dockerfile
 - `.mk` — Make
 - `.cmake` — CMake
 - `.nix` — Nix
 - `.dhall` — Dhall
-- `.jsonnet`, `.libsonnet` — Jsonnet
-- `.ron` — RON (Rusty Object Notation)
+- `.jsonnet`、`.libsonnet` — Jsonnet
+- `.ron` — RON（Rusty Object Notation）
 
-#### Editor / tooling
-- `.vim` — Vim script
-
-## Context
-
-Pretty-print mode provides syntax-highlighted rendering for source code files via the `/render/` endpoint. Having it default to ON gives a better out-of-the-box experience since most users expect to see formatted code. The extension list should be comprehensive enough to cover common programming languages encountered on development servers.
-
-The render endpoint already supports highlighting for any text file, so adding extensions to `RENDERABLE_EXTENSIONS` simply enables the toggle button and default rendering for those file types.
-
-## Resolution
-
-<Filled in when resolved.>
+#### エディタ／ツール
+- `.vim` — Vimスクリプト
