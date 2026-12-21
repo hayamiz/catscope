@@ -1,5 +1,12 @@
 import { test, expect } from "@playwright/test";
 
+// Returns the font-family declaration of the "body, pre" rule in the CSS that
+// the app injects into a preview iframe.
+function bodyFamily(css: string): string {
+  const m = css.match(/body, pre \{ font-family: ([^;]*);/);
+  return m ? m[1] : "";
+}
+
 test.describe("Font Selector", () => {
   test("font selector dropdown exists in header", async ({ page }) => {
     await page.goto("/");
@@ -56,10 +63,14 @@ test.describe("Font Selector", () => {
     const iframe = previewWindow.locator("iframe");
     await iframe.waitFor({ state: "attached" });
 
-    // Wait for the iframe to fully load its content
-    const iframeElement = await iframe.elementHandle();
-    await iframeElement!.waitForSelector("#catscope-font-style", {
-      state: "attached",
+    // Wait for the app to inject the font <style> into the iframe document.
+    // ElementHandle.waitForSelector only searches descendants of the <iframe>
+    // element, so inspect its contentDocument explicitly.
+    await page.waitForFunction(() => {
+      const f = document.querySelector(
+        ".preview-window iframe",
+      ) as HTMLIFrameElement | null;
+      return !!f?.contentDocument?.getElementById("catscope-font-style");
     });
 
     // Verify initial font is Fira Code
@@ -67,7 +78,7 @@ test.describe("Font Selector", () => {
       const style = el.contentDocument?.getElementById("catscope-font-style");
       return style?.textContent || "";
     });
-    expect(initialFont).toContain("Fira Code");
+    expect(bodyFamily(initialFont)).toContain("Fira Code");
 
     // Change the font to Ubuntu Mono
     const fontSelector = page.locator("#font-selector");
@@ -79,7 +90,10 @@ test.describe("Font Selector", () => {
       return style?.textContent || "";
     });
     expect(updatedFont).toContain("Ubuntu Mono");
-    expect(updatedFont).not.toContain("Fira Code");
+    // The injected CSS also holds every @font-face rule, so check only the
+    // font-family declaration of the body rule.
+    expect(bodyFamily(updatedFont)).toContain("Ubuntu Mono");
+    expect(bodyFamily(updatedFont)).not.toContain("Fira Code");
 
     // Change again to Victor Mono to confirm repeated changes work
     await fontSelector.selectOption("Victor Mono");
@@ -89,6 +103,7 @@ test.describe("Font Selector", () => {
       return style?.textContent || "";
     });
     expect(finalFont).toContain("Victor Mono");
-    expect(finalFont).not.toContain("Ubuntu Mono");
+    expect(bodyFamily(finalFont)).toContain("Victor Mono");
+    expect(bodyFamily(finalFont)).not.toContain("Ubuntu Mono");
   });
 });
