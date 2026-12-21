@@ -15,3 +15,7 @@ Sample files for manual testing and verification of catscope's file browsing and
 
 Run `./generate.sh` to regenerate all binary assets (images, videos, edge-case files).
 Requires: ImageMagick, ffmpeg. Optional: pandoc + weasyprint for PDF/HTML.
+
+## Go Module
+
+`examples/` is a separate Go module because `code/sample.go` and `code/sample.c` together make `go vet ./...` fail in the root module.
