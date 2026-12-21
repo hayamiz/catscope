@@ -76,8 +76,16 @@ func hashPassword(password string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// passwordPromptText asks for the password at startup. It says that the
+// password is chosen now and typed on the browser's login page, so that it
+// is not taken for the password of the user's account on the server.
+const passwordPromptText = "New password for the catscope login page: "
+
+// confirmPasswordPromptText asks for the same password again to confirm it.
+const confirmPasswordPromptText = "Confirm new password: "
+
 func promptPassword() (string, error) {
-	fmt.Fprint(os.Stderr, "Enter password: ")
+	fmt.Fprint(os.Stderr, passwordPromptText)
 	pw1, err := term.ReadPassword(int(os.Stdin.Fd()))
 	fmt.Fprintln(os.Stderr)
 	if err != nil {
@@ -87,7 +95,7 @@ func promptPassword() (string, error) {
 		return "", fmt.Errorf("password cannot be empty")
 	}
 
-	fmt.Fprint(os.Stderr, "Confirm password: ")
+	fmt.Fprint(os.Stderr, confirmPasswordPromptText)
 	pw2, err := term.ReadPassword(int(os.Stdin.Fd()))
 	fmt.Fprintln(os.Stderr)
 	if err != nil {

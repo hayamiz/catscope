@@ -67,7 +67,7 @@ The last line is `Upload: enabled` or `Upload: disabled` (see Section 2.5).
 File upload (Section 3.6, Section 7.8) is disabled by default. It is enabled in one of two ways:
 
 - `--allow-upload` is given. No question is asked.
-- After the password prompt (`Enter password:` and `Confirm password:`), the server asks `Enable file upload? [y/N]: ` on stderr and reads one line from stdin. Only `y` or `yes` (case-insensitive, surrounding whitespace ignored) enable upload; any other answer, an empty line or the end of input disables it. The question is asked only when the password is entered, which always happens on a terminal.
+- After the password prompt (`New password for the catscope login page:` and `Confirm new password:`), the server asks `Enable file upload? [y/N]: ` on stderr and reads one line from stdin. Only `y` or `yes` (case-insensitive, surrounding whitespace ignored) enable upload; any other answer, an empty line or the end of input disables it. The question is asked only when the password is entered, which always happens on a terminal.
 
 With `--no-password`, upload is always disabled: anyone who can reach the server could otherwise write files.
 
@@ -264,7 +264,7 @@ No `OPTIONS` (CORS preflight) handling exists, so the endpoint answers `405 Meth
 ### 4.2 Security Policy ✅
 
 - **Default Bind**: `127.0.0.1` (localhost only)
-- **Authentication**: Password-based authentication is enabled by default. On startup, the server prompts for a password (with echo disabled). The password is SHA-256 hashed and stored in memory. Clients hash the password with SHA-256 in the browser before sending. On successful authentication, a session cookie (`catscope_session`) is set. All routes and WebSocket connections require a valid session. Failed logins are rate-limited per client address (see Section 4.5). Use `--no-password` to disable authentication
+- **Authentication**: Password-based authentication is enabled by default. On startup, the server prompts on stderr for a new password with `New password for the catscope login page: ` and asks for it again with `Confirm new password: ` (echo disabled for both). This password is chosen for the run and is entered on the browser's login page; it is not the password of an account on the server. The password is SHA-256 hashed and stored in memory. Clients hash the password with SHA-256 in the browser before sending. On successful authentication, a session cookie (`catscope_session`) is set. All routes and WebSocket connections require a valid session. Failed logins are rate-limited per client address (see Section 4.5). Use `--no-password` to disable authentication
 - When `--bind 0.0.0.0` is used, display a warning in the startup message:
   ```
   WARNING: Binding to 0.0.0.0 - all files in /path/to/top_dir will be accessible from any network host.

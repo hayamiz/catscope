@@ -151,20 +151,28 @@ func TestRunMainHelper(t *testing.T) {
 
 // TestMainExitCodes runs catscope's main in a child process and checks
 // that invalid upload flags end it with status 1 before any password
-// prompt.
+// prompt, and that valid flags reach the prompt.
 func TestMainExitCodes(t *testing.T) {
+	prompt := strings.TrimSuffix(passwordPromptText, ": ")
 	tests := []struct {
-		name    string
-		args    []string
-		wantErr string
+		name       string
+		args       []string
+		wantErr    string
+		wantPrompt bool
 	}{
-		{"no password with allow upload", []string{"--no-password", "--allow-upload"}, "--allow-upload cannot be used with --no-password"},
-		{"allow upload with no password, other order", []string{"--allow-upload", "--no-password"}, "--allow-upload cannot be used with --no-password"},
-		{"invalid size", []string{"--max-upload-size", "lots"}, "--max-upload-size"},
-		{"invalid size with allow upload", []string{"--allow-upload", "--max-upload-size=1.5GB"}, "--max-upload-size"},
+		{"no password with allow upload", []string{"--no-password", "--allow-upload"}, "--allow-upload cannot be used with --no-password", false},
+		{"allow upload with no password, other order", []string{"--allow-upload", "--no-password"}, "--allow-upload cannot be used with --no-password", false},
+		{"invalid size", []string{"--max-upload-size", "lots"}, "--max-upload-size", false},
+		{"invalid size with allow upload", []string{"--allow-upload", "--max-upload-size=1.5GB"}, "--max-upload-size", false},
+		// The child's stdin is the null device, not a terminal, so reading
+		// the password fails at once and main exits before it listens.
+		// --port 0 keeps it off the default port all the same. This case
+		// shows that the cases above look for the prompt really printed.
+		{"valid flags reach the password prompt", []string{"--port", "0"}, "failed to read password", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// cmd.Stdin is nil, so the child reads from the null device.
 			cmd := exec.Command(os.Args[0], "-test.run=^TestRunMainHelper$")
 			cmd.Env = append(os.Environ(), "CATSCOPE_TEST_MAIN_ARGS="+strings.Join(append(tt.args, "--directory", t.TempDir()), "\x1f"))
 			var stdout, stderr bytes.Buffer
@@ -178,8 +186,12 @@ func TestMainExitCodes(t *testing.T) {
 			if !strings.Contains(stderr.String(), tt.wantErr) {
 				t.Errorf("expected %q in stderr, got %q", tt.wantErr, stderr.String())
 			}
-			if strings.Contains(stderr.String(), "Enter password") {
+			shown := strings.Contains(stderr.String(), prompt)
+			if shown && !tt.wantPrompt {
 				t.Errorf("the password prompt was shown: %q", stderr.String())
+			}
+			if !shown && tt.wantPrompt {
+				t.Errorf("expected the password prompt %q in stderr, got %q", prompt, stderr.String())
 			}
 		})
 	}
