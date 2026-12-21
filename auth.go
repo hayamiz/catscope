@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -61,6 +64,35 @@ func promptPassword() (string, error) {
 	}
 
 	return hashPassword(string(pw1)), nil
+}
+
+// uploadPromptText is the question asked after the password prompt when
+// neither --allow-upload nor --no-password is given.
+const uploadPromptText = "Enable file upload? [y/N]: "
+
+// askEnableUpload writes the upload question to out and reads one line of
+// answer from in. Only "y" or "yes" (case-insensitive, surrounding
+// whitespace ignored) enable upload; any other answer, an empty line or end
+// of input disables it. in is read after term.ReadPassword has consumed the
+// password lines, so a buffered reader does not take input meant for it.
+func askEnableUpload(in io.Reader, out io.Writer) (bool, error) {
+	fmt.Fprint(out, uploadPromptText)
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			return false, fmt.Errorf("failed to read the answer: %w", err)
+		}
+		// End the prompt line when input ended without a newline.
+		fmt.Fprintln(out)
+	}
+	return isYes(line), nil
+}
+
+// isYes reports whether answer is "y" or "yes", ignoring case and
+// surrounding whitespace.
+func isYes(answer string) bool {
+	a := strings.ToLower(strings.TrimSpace(answer))
+	return a == "y" || a == "yes"
 }
 
 func (a *authState) createSession() string {
