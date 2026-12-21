@@ -41,6 +41,7 @@ Starts the server and makes files under the current directory browsable via a we
 | `--system-update` | - | - | Self-update the binary to the latest release (see Section 12) | ✅ |
 | `--no-password` | - | - | Skip password authentication (server starts without prompting for a password) | ✅ |
 | `--quiet` | `-q` | - | Suppress the startup ASCII art banner | ✅ |
+| `--allowed-host NAME[,NAME...]` | - | - | Host name to accept in the `Host` header in addition to IP addresses, `localhost` and the machine's host name (see Section 4.3). Accepts a comma-separated list and may be repeated | ✅ |
 
 ### 2.3 Root Directory ✅
 
@@ -169,6 +170,9 @@ Returns directory contents as JSON.
 
 Establishes a WebSocket connection (see "6. Real-Time File Monitoring" for details).
 
+- **Origin check**: Browsers do not apply the same-origin policy to WebSocket, so the server checks the `Origin` header of the handshake itself. The connection is accepted when the request has no `Origin` header (non-browser clients) or when the host and port of `Origin` equal the request's `Host` header (case-insensitive; the scheme is not compared). Otherwise, including `Origin: null`, the server returns `403 Forbidden` and logs a warning with the `Origin` and `Host` values
+- No other origins are authorized. A reverse proxy in front of catscope must pass the original `Host` header (see Section 4.3)
+
 ### 3.5 Asset Serving ✅
 
 Serves frontend assets embedded via `go:embed`.
@@ -199,6 +203,45 @@ Serves frontend assets embedded via `go:embed`.
   ```
   WARNING: Binding to 0.0.0.0 - all files in /path/to/top_dir will be accessible from any network host.
   ```
+- **Host header validation**: Every request is checked against the allowed hosts before authentication (see Section 4.3)
+
+### 4.3 Host Header Validation ✅
+
+The `Host` header is checked on every endpoint, including `/login`, `/assets/` and `/ws`, in every mode (with or without `--no-password`). The check runs before authentication. It protects against DNS rebinding: a page on an attacker's domain whose DNS record is switched to `127.0.0.1` reaches catscope as the same origin as the page, so the browser would let its scripts read directory listings and files (or, with a password, try passwords on `POST /login`). Such requests carry the attacker's domain name in `Host`. The check does not stop cross-site requests whose responses the page cannot read.
+
+**Comparison**: The host name is taken from the request's `Host` (for an absolute-form request line, the host of its URL). The port is removed, IPv6 brackets are removed, one trailing `.` is removed and the name is lower-cased. A `Host` header whose port is not a number is rejected.
+
+**Allowed hosts**:
+
+| Host | Example | Reason |
+|---|---|---|
+| IP addresses (IPv4 and IPv6) | `127.0.0.1`, `[::1]`, `192.168.1.10` | DNS rebinding always carries a domain name in `Host` |
+| `localhost` and names ending in `.localhost` | `localhost`, `app.localhost` | Browsers resolve them to the loopback address without asking DNS |
+| The machine's host name (`os.Hostname()`), exact match only | `devbox` | Lets `http://devbox:4567` work without options. Skipped when the host name cannot be obtained |
+| The `--bind` value when it is a name rather than an IP address | `--bind devbox.lan` | Chosen by the user |
+| Names given by `--allowed-host` | `--allowed-host devbox.lab.example.jp,files.example.com` | Fully qualified names, reverse proxy and port-forwarding domains |
+
+- Names are compared exactly and case-insensitively. A name that merely starts with an allowed name (`devbox.evil.example`) is not allowed
+- A request with an empty `Host` passes. net/http rejects an HTTP/1.1 request without `Host` with `400 Bad Request` before any handler, so only HTTP/1.0 requests, which browsers do not send, arrive with an empty `Host`
+- Any other host gets `403 Forbidden` with a plain-text body that names the rejected `Host` and says it can be allowed with `--allowed-host <name>`. The server logs a warning with the `Host` value
+
+**`--allowed-host` values**: The option accepts a comma-separated list and may be repeated; whitespace around each name is trimmed. Wildcards are not supported. A value that is empty or contains `*`, `?`, `[`, `\`, `:`, `/` or whitespace (for example a port, a URL or `*.example.com`) is an error: the server prints the error and exits with status 1. When a port-forwarding service assigns a different name on each run, pass the name each time.
+
+**Reverse proxies**: The proxy must pass the original `Host` header to catscope, and that name must be given to `--allowed-host`. Proxies that rewrite `Host` (for example nginx's default `proxy_pass` sends `Host: 127.0.0.1:4567`) are not supported: the browser's `Origin` no longer matches `Host`, so WebSocket connections are rejected (Section 3.4). For nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:4567;
+    proxy_set_header Host $host;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+}
+```
+
+```bash
+catscope --allowed-host files.example.com
+```
 
 ---
 
@@ -611,6 +654,8 @@ GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o catscope-windows-amd64.ex
 
 - [x] Files outside `TOP_DIR` cannot be accessed (path traversal via `../`, etc.)
 - [x] Default binding is `127.0.0.1`
+- [x] Requests whose `Host` is not an IP address, a localhost name, the machine's host name, a `--bind` name or an `--allowed-host` name get `403 Forbidden` on every endpoint
+- [x] WebSocket connections whose `Origin` does not match `Host` are rejected with `403 Forbidden`
 
 ### 11.8 Installation and Self-Update ✅
 

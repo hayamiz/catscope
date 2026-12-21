@@ -1,10 +1,16 @@
 package main
 
 import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"nhooyr.io/websocket"
 )
 
 func TestWatcherHub_AddRemoveWatch(t *testing.T) {
@@ -100,4 +106,73 @@ func TestWatcherHub_UnregisterClient(t *testing.T) {
 		t.Error("watch should be cleaned up")
 	}
 	hub.mu.Unlock()
+}
+
+func TestHandleWebSocket_Origin(t *testing.T) {
+	dir := t.TempDir()
+	hub := newWatcherHub()
+	t.Cleanup(func() { hub.close() })
+	allowed := newHostAllowlist("devbox", "files.example.com")
+	srv := httptest.NewServer(newHandler(dir, hub, newAuthState(false, ""), allowed))
+	t.Cleanup(srv.Close)
+
+	serverHost := srv.Listener.Addr().String() // 127.0.0.1:<port>
+	_, port, err := net.SplitHostPort(serverHost)
+	if err != nil {
+		t.Fatalf("split %q: %v", serverHost, err)
+	}
+	wsURL := "ws://" + serverHost + "/ws"
+
+	tests := []struct {
+		name   string
+		host   string // Host header to send; "" uses the server address
+		origin string // "" sends no Origin header
+		want   int    // 0 means the connection is accepted
+	}{
+		{"no Origin", "", "", 0},
+		{"same origin", "", "http://" + serverHost, 0},
+		{"same origin over https", "", "https://" + serverHost, 0},
+		{"allowed host name", "devbox:" + port, "http://devbox:" + port, 0},
+		{"other site", "", "http://evil.example:" + port, http.StatusForbidden},
+		{"other port", "", "http://127.0.0.1:1", http.StatusForbidden},
+		{"localhost page to 127.0.0.1", "", "http://localhost:" + port, http.StatusForbidden},
+		{"null Origin", "", "null", http.StatusForbidden},
+		// DNS rebinding: Origin matches Host, but the Host check rejects it.
+		{"DNS rebinding", "evil.example:" + port, "http://evil.example:" + port, http.StatusForbidden},
+		// A reverse proxy that rewrites Host is not supported, even when
+		// the outside name is passed to --allowed-host.
+		{"proxy rewrote Host", "", "https://files.example.com", http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			header := http.Header{}
+			if tt.origin != "" {
+				header.Set("Origin", tt.origin)
+			}
+			conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+				Host:       tt.host,
+				HTTPHeader: header,
+			})
+			if tt.want == 0 {
+				if err != nil {
+					t.Fatalf("expected the connection to be accepted: %v", err)
+				}
+				conn.Close(websocket.StatusNormalClosure, "")
+				return
+			}
+			if err == nil {
+				conn.Close(websocket.StatusNormalClosure, "")
+				t.Fatalf("expected the connection to be rejected with %d", tt.want)
+			}
+			if resp == nil {
+				t.Fatalf("expected an HTTP response with %d: %v", tt.want, err)
+			}
+			if resp.StatusCode != tt.want {
+				t.Errorf("expected %d, got %d", tt.want, resp.StatusCode)
+			}
+		})
+	}
 }

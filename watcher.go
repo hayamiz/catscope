@@ -19,15 +19,15 @@ type wsMessage struct {
 }
 
 type watcherHub struct {
-	mu             sync.Mutex
-	fsWatcher      *fsnotify.Watcher
-	clients        map[*wsClient]struct{}
-	refCounts      map[string]int          // absolute path -> reference count (file watches)
-	pathToRel      map[string]string       // absolute path -> relative path (file watches)
-	debounce       map[string]*time.Timer  // absolute path -> debounce timer
-	dirRefCounts   map[string]int          // absolute path -> reference count (dir watches)
-	dirPathToRel   map[string]string       // absolute path -> relative path (dir watches)
-	dirDebounce    map[string]*time.Timer  // absolute path -> debounce timer (dir watches)
+	mu           sync.Mutex
+	fsWatcher    *fsnotify.Watcher
+	clients      map[*wsClient]struct{}
+	refCounts    map[string]int         // absolute path -> reference count (file watches)
+	pathToRel    map[string]string      // absolute path -> relative path (file watches)
+	debounce     map[string]*time.Timer // absolute path -> debounce timer
+	dirRefCounts map[string]int         // absolute path -> reference count (dir watches)
+	dirPathToRel map[string]string      // absolute path -> relative path (dir watches)
+	dirDebounce  map[string]*time.Timer // absolute path -> debounce timer (dir watches)
 }
 
 type wsClient struct {
@@ -277,11 +277,21 @@ func (h *watcherHub) unregisterClient(c *wsClient) {
 
 func handleWebSocket(topDir string, hub *watcherHub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-			InsecureSkipVerify: true,
-		})
+		// WebSocket is not covered by the browser's same-origin policy, so
+		// a page on any site could otherwise connect and register watches.
+		if !sameOrigin(r) {
+			slog.Warn("rejected WebSocket connection whose Origin does not match Host; a reverse proxy must pass the original Host header",
+				"origin", r.Header.Get("Origin"), "host", r.Host)
+			http.Error(w, "Forbidden: Origin does not match Host", http.StatusForbidden)
+			return
+		}
+		// Accept checks Origin against Host by the same rule, as a second
+		// layer. OriginPatterns stays empty: proxies that rewrite Host are
+		// not supported.
+		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
-			slog.Error("websocket accept failed", "error", err)
+			slog.Warn("websocket accept failed", "error", err,
+				"origin", r.Header.Get("Origin"), "host", r.Host)
 			return
 		}
 

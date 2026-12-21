@@ -34,6 +34,9 @@ func main() {
 	noPassword := flag.Bool("no-password", false, "Skip password authentication")
 	quiet := flag.Bool("quiet", false, "Suppress startup banner")
 
+	var allowedHosts allowedHostsFlag
+	flag.Var(&allowedHosts, "allowed-host", "Host `name` to accept in the Host header besides IP addresses, localhost and this machine's host name (comma-separated, repeatable)")
+
 	flag.StringVar(bind, "o", "127.0.0.1", "IP address to bind to (shorthand)")
 	flag.BoolVar(quiet, "q", false, "Suppress startup banner (shorthand)")
 	flag.IntVar(port, "p", 4567, "Port number to listen on (shorthand)")
@@ -41,6 +44,12 @@ func main() {
 	flag.BoolVar(showVersion, "v", false, "Display version and exit (shorthand)")
 
 	flag.Parse()
+
+	extraHosts, err := allowedHosts.names()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 
 	if *showVersion {
 		fmt.Printf("Catscope v%s\n", version)
@@ -117,10 +126,11 @@ func main() {
 	watcher := newWatcherHub()
 	defer watcher.close()
 
-	mux := setupRoutes(topDir, watcher, auth)
+	allowed := buildHostAllowlist(*bind, os.Hostname, extraHosts)
+	handler := newHandler(topDir, watcher, auth, allowed)
 
 	slog.Info("starting server", "addr", addr)
-	if err := http.ListenAndServe(addr, authMiddleware(auth, mux)); err != nil {
+	if err := http.ListenAndServe(addr, handler); err != nil {
 		slog.Error("server error", "error", err)
 		os.Exit(1)
 	}
