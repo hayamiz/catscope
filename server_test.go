@@ -196,6 +196,46 @@ func TestHandleLsdirEntryFields(t *testing.T) {
 	}
 }
 
+func TestHandleIndex_UploadSettings(t *testing.T) {
+	tests := []struct {
+		name       string
+		upload     uploadConfig
+		wantAttrs  []string
+		wantButton bool
+	}{
+		{"enabled", uploadConfig{enabled: true, maxSize: 100 << 20},
+			[]string{`data-upload-enabled="true"`, `data-max-upload-size="104857600"`}, true},
+		{"enabled without limit", uploadConfig{enabled: true, maxSize: 0},
+			[]string{`data-upload-enabled="true"`, `data-max-upload-size="0"`}, true},
+		{"disabled", uploadConfig{enabled: false, maxSize: 100 << 20},
+			[]string{`data-upload-enabled="false"`}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			watcher := newWatcherHub()
+			t.Cleanup(func() { watcher.close() })
+			mux := setupRoutes(dir, watcher, newAuthState(false, ""), tt.upload)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			body := w.Body.String()
+			for _, attr := range tt.wantAttrs {
+				if !strings.Contains(body, attr) {
+					t.Errorf("expected %s in the page", attr)
+				}
+			}
+			for _, id := range []string{`id="upload-btn"`, `id="upload-modal"`, `id="upload-drop-overlay"`} {
+				if got := strings.Contains(body, id); got != tt.wantButton {
+					t.Errorf("%s present = %v, want %v", id, got, tt.wantButton)
+				}
+			}
+		})
+	}
+}
+
 func TestHandleLsdir_HidesUploadTempFiles(t *testing.T) {
 	dir, mux := setupTestServer(t)
 	for _, name := range []string{".catscope-upload-0123abcd", ".catscope-upload-left-by-crash"} {

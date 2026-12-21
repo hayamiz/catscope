@@ -6,15 +6,41 @@
     <title>Catscope</title>
     <link rel="stylesheet" href="/assets/css/style.css">
 </head>
-<body>
-    <div id="header">Catscope <span id="header-version">{{.Version}}</span><select id="font-selector" title="Select monospace font"><option value="Fira Code">Fira Code</option><option value="Ubuntu Mono">Ubuntu Mono</option><option value="Victor Mono">Victor Mono</option></select><button id="grid-snap-btn" class="header-btn active" title="Toggle grid snap">&#9638;</button><button id="tile-btn" class="header-btn" title="Tile all windows">&#9638;&#9638;</button><button id="close-all-btn" class="header-btn" title="Close all windows">&#10005;</button>{{if .AuthEnabled}}<button id="logout-btn">Logout</button>{{end}}</div>
+<body data-upload-enabled="{{.UploadEnabled}}" data-max-upload-size="{{.MaxUploadSize}}">
+    <div id="header">Catscope <span id="header-version">{{.Version}}</span><select id="font-selector" title="Select monospace font"><option value="Fira Code">Fira Code</option><option value="Ubuntu Mono">Ubuntu Mono</option><option value="Victor Mono">Victor Mono</option></select><button id="grid-snap-btn" class="header-btn active" title="Toggle grid snap">&#9638;</button><button id="tile-btn" class="header-btn" title="Tile all windows">&#9638;&#9638;</button><button id="close-all-btn" class="header-btn" title="Close all windows">&#10005;</button>{{if .UploadEnabled}}<button id="upload-btn" class="header-btn" title="Upload files">Upload</button>{{end}}{{if .AuthEnabled}}<button id="logout-btn">Logout</button>{{end}}</div>
     <div id="container">
         <div id="sidebar">
             <ul id="file-tree" class="dir-list"></ul>
         </div>
         <div id="sidebar-resize-handle"></div>
-        <div id="main"></div>
+        <div id="main">{{if .UploadEnabled}}<div id="upload-drop-overlay">Drop files here to open the upload dialog</div>{{end}}</div>
     </div>
+    <div id="toast-container"></div>
+    {{if .UploadEnabled}}
+    <div id="upload-drop-label" hidden></div>
+    <div id="upload-modal" hidden>
+        <div class="upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-dialog-title">
+            <div class="upload-dialog-header"><span id="upload-dialog-title">Upload files</span><span class="upload-dialog-reason"></span></div>
+            <div class="upload-dialog-body">
+                <div class="upload-dialog-files">
+                    <div class="upload-dialog-caption">Files to upload (<span class="upload-file-count">0</span>)</div>
+                    <div class="upload-bulk" hidden><span class="upload-bulk-count">0</span> files have names that exist. Apply to all: <select class="upload-bulk-select" aria-label="How to handle all files whose names exist"><option value="">Choose&hellip;</option><option value="rename">Rename</option><option value="overwrite">Overwrite</option><option value="skip">Skip</option></select></div>
+                    <ul class="upload-file-list"></ul>
+                    <div class="upload-dropzone"><span>Drop files here to add them to the list</span><button type="button" class="upload-choose-btn">Choose files</button></div>
+                    <input type="file" class="upload-file-input" multiple hidden>
+                </div>
+                <div class="upload-dialog-dest">
+                    <div class="upload-dialog-caption">Destination</div>
+                    <div class="upload-dest-path"></div>
+                    <ul class="upload-dest-tree"></ul>
+                </div>
+            </div>
+            <div class="upload-dialog-notice" role="status" hidden></div>
+            <div class="upload-dialog-footer"><span class="upload-dialog-summary"></span><button type="button" class="upload-again-btn" hidden>Choose again</button><button type="button" class="upload-cancel-btn">Cancel</button><button type="button" class="upload-start-btn">Upload</button></div>
+        </div>
+        <div class="upload-modal-drop-hint"></div>
+    </div>
+    {{end}}
     <script src="/assets/js/app.js"></script>
 </body>
 </html>
