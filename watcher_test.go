@@ -113,7 +113,7 @@ func TestHandleWebSocket_Origin(t *testing.T) {
 	hub := newWatcherHub()
 	t.Cleanup(func() { hub.close() })
 	allowed := newHostAllowlist("devbox", "files.example.com")
-	srv := httptest.NewServer(newHandler(dir, hub, newAuthState(false, ""), allowed))
+	srv := httptest.NewServer(newHandler(dir, hub, newAuthState(false, ""), allowed, uploadConfig{}))
 	t.Cleanup(srv.Close)
 
 	serverHost := srv.Listener.Addr().String() // 127.0.0.1:<port>

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -20,7 +21,7 @@ func setupTestServer(t *testing.T) (string, *http.ServeMux) {
 
 	watcher := newWatcherHub()
 	t.Cleanup(func() { watcher.close() })
-	mux := setupRoutes(dir, watcher, newAuthState(false, ""))
+	mux := setupRoutes(dir, watcher, newAuthState(false, ""), uploadConfig{})
 	return dir, mux
 }
 
@@ -192,5 +193,89 @@ func TestHandleLsdirEntryFields(t *testing.T) {
 		if len(e.ID) != 32 {
 			t.Errorf("entry ID should be 32 hex chars, got %d: %s", len(e.ID), e.ID)
 		}
+	}
+}
+
+func TestHandleIndex_UploadSettings(t *testing.T) {
+	tests := []struct {
+		name       string
+		upload     uploadConfig
+		wantAttrs  []string
+		wantButton bool
+	}{
+		{"enabled", uploadConfig{enabled: true, maxSize: 100 << 20},
+			[]string{`data-upload-enabled="true"`, `data-max-upload-size="104857600"`}, true},
+		{"enabled without limit", uploadConfig{enabled: true, maxSize: 0},
+			[]string{`data-upload-enabled="true"`, `data-max-upload-size="0"`}, true},
+		{"disabled", uploadConfig{enabled: false, maxSize: 100 << 20},
+			[]string{`data-upload-enabled="false"`}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			watcher := newWatcherHub()
+			t.Cleanup(func() { watcher.close() })
+			mux := setupRoutes(dir, watcher, newAuthState(false, ""), tt.upload)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			body := w.Body.String()
+			for _, attr := range tt.wantAttrs {
+				if !strings.Contains(body, attr) {
+					t.Errorf("expected %s in the page", attr)
+				}
+			}
+			for _, id := range []string{`id="upload-btn"`, `id="upload-modal"`, `id="upload-drop-overlay"`} {
+				if got := strings.Contains(body, id); got != tt.wantButton {
+					t.Errorf("%s present = %v, want %v", id, got, tt.wantButton)
+				}
+			}
+		})
+	}
+}
+
+func TestHandleLsdir_HidesUploadTempFiles(t *testing.T) {
+	dir, mux := setupTestServer(t)
+	for _, name := range []string{".catscope-upload-0123abcd", ".catscope-upload-left-by-crash"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "subdir", name), []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Similar names that are not temporary files stay visible.
+	if err := os.WriteFile(filepath.Join(dir, ".catscope-upload"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/api/lsdir/", "/api/lsdir/subdir"} {
+		t.Run(path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			var entries []dirEntry
+			if err := json.NewDecoder(w.Body).Decode(&entries); err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name, uploadTempPrefix) {
+					t.Errorf("temporary file %q listed", e.Name)
+				}
+			}
+			if path == "/api/lsdir/" {
+				found := false
+				for _, e := range entries {
+					found = found || e.Name == ".catscope-upload"
+				}
+				if !found {
+					t.Error("expected .catscope-upload to be listed")
+				}
+			}
+		})
 	}
 }

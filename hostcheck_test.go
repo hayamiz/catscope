@@ -23,7 +23,7 @@ func setupTestHandler(t *testing.T, auth *authState, allowed hostAllowlist) (str
 	dir, _ := setupTestServer(t)
 	watcher := newWatcherHub()
 	t.Cleanup(func() { watcher.close() })
-	return dir, newHandler(dir, watcher, auth, allowed)
+	return dir, newHandler(dir, watcher, auth, allowed, uploadConfig{})
 }
 
 func TestHostFromHeader(t *testing.T) {
@@ -263,7 +263,7 @@ func TestHostCheckMiddleware_Endpoints(t *testing.T) {
 		dir, handler := setupTestHandler(t, mode.auth, newHostAllowlist("devbox"))
 		routerWatcher := newWatcherHub()
 		t.Cleanup(func() { routerWatcher.close() })
-		router := setupRoutes(dir, routerWatcher, mode.auth)
+		router := setupRoutes(dir, routerWatcher, mode.auth, uploadConfig{})
 
 		for _, path := range paths {
 			t.Run(mode.name+" "+path+" disallowed host", func(t *testing.T) {

@@ -17,20 +17,21 @@ import (
 
 // newHandler assembles the server's handler: the Host check runs first for
 // every request, then authentication, then routing.
-func newHandler(topDir string, watcher *watcherHub, auth *authState, allowed hostAllowlist) http.Handler {
-	mux := setupRoutes(topDir, watcher, auth)
+func newHandler(topDir string, watcher *watcherHub, auth *authState, allowed hostAllowlist, upload uploadConfig) http.Handler {
+	mux := setupRoutes(topDir, watcher, auth, upload)
 	return hostCheckMiddleware(allowed, authMiddleware(auth, mux))
 }
 
-func setupRoutes(topDir string, watcher *watcherHub, auth *authState) *http.ServeMux {
+func setupRoutes(topDir string, watcher *watcherHub, auth *authState, upload uploadConfig) *http.ServeMux {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /", handleIndex(auth))
+	mux.HandleFunc("GET /", handleIndex(auth, upload))
 	mux.HandleFunc("GET /file/{path...}", handleFile(topDir))
 	mux.HandleFunc("GET /preview/{path...}", handlePreview(topDir))
 	mux.HandleFunc("GET /render/{path...}", handleRender(topDir))
 	mux.HandleFunc("GET /save/{path...}", handleSave(topDir))
 	mux.HandleFunc("GET /api/lsdir/{path...}", handleLsdir(topDir))
+	mux.HandleFunc("POST /api/upload/{dir...}", handleUpload(topDir, upload))
 	mux.HandleFunc("GET /ws", handleWebSocket(topDir, watcher))
 	mux.HandleFunc("GET /assets/", handleAssets())
 	mux.HandleFunc("GET /login", handleLoginPage(auth))
@@ -40,7 +41,7 @@ func setupRoutes(topDir string, watcher *watcherHub, auth *authState) *http.Serv
 	return mux
 }
 
-func handleIndex(auth *authState) http.HandlerFunc {
+func handleIndex(auth *authState, upload uploadConfig) http.HandlerFunc {
 	data, err := frontendFS.ReadFile("frontend/index.html")
 	if err != nil {
 		slog.Error("failed to read index.html", "error", err)
@@ -51,8 +52,10 @@ func handleIndex(auth *authState) http.HandlerFunc {
 	}
 
 	type indexData struct {
-		Version     string
-		AuthEnabled bool
+		Version       string
+		AuthEnabled   bool
+		UploadEnabled bool
+		MaxUploadSize int64
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +64,14 @@ func handleIndex(auth *authState) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		tmpl.Execute(w, indexData{Version: "v" + version, AuthEnabled: auth.enabled})
+		if err := tmpl.Execute(w, indexData{
+			Version:       "v" + version,
+			AuthEnabled:   auth.enabled,
+			UploadEnabled: upload.enabled,
+			MaxUploadSize: upload.maxSize,
+		}); err != nil {
+			slog.Error("failed to render index.html", "error", err)
+		}
 	}
 }
 
@@ -208,6 +218,11 @@ func handleLsdir(topDir string) http.HandlerFunc {
 		result := make([]dirEntry, 0, len(entries))
 		for _, e := range entries {
 			name := e.Name()
+			// Temporary files of uploads in progress, or left behind by a
+			// crash, are never shown.
+			if strings.HasPrefix(name, uploadTempPrefix) {
+				continue
+			}
 			relPath := filepath.Join(urlPath, name)
 			relPath = filepath.ToSlash(relPath)
 

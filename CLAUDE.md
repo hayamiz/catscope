@@ -50,6 +50,7 @@ catscope/
 ├── converter.go         # EPS conversion (optional ImageMagick)
 ├── pathutil.go          # Path resolution, security validation
 ├── hostcheck.go         # Host header validation, Origin check, --allowed-host
+├── upload.go            # File upload endpoint (POST /api/upload/), --max-upload-size
 ├── frontend/            # Frontend assets (go:embed target)
 │   ├── index.html
 │   ├── css/style.css
@@ -59,6 +60,8 @@ catscope/
 ├── e2e/                 # Playwright integration tests
 │   ├── package.json
 │   ├── playwright.config.ts
+│   ├── upload-server.ts # Settings of the upload-enabled test server
+│   ├── scripts/         # start-upload-server.sh (password typed via a pty)
 │   └── tests/
 ├── doc/
 │   ├── SPEC.md          # Authoritative specification

@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -33,6 +34,8 @@ func main() {
 	systemUpdate := flag.Bool("system-update", false, "Self-update the binary to the latest release")
 	noPassword := flag.Bool("no-password", false, "Skip password authentication")
 	quiet := flag.Bool("quiet", false, "Suppress startup banner")
+	allowUpload := flag.Bool("allow-upload", false, "Enable file upload without asking (requires password authentication)")
+	maxUploadSize := flag.String("max-upload-size", "100MB", "Maximum size of one uploaded `file` (bytes, or with KB, MB or GB; 0 for no limit)")
 
 	var allowedHosts allowedHostsFlag
 	flag.Var(&allowedHosts, "allowed-host", "Host `name` to accept in the Host header besides IP addresses, localhost and this machine's host name (comma-separated, repeatable)")
@@ -46,6 +49,14 @@ func main() {
 	flag.Parse()
 
 	extraHosts, err := allowedHosts.names()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Checked before the password prompt, so that a wrong combination
+	// fails at once.
+	maxUpload, err := checkUploadFlags(*noPassword, *allowUpload, *maxUploadSize)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
@@ -109,6 +120,15 @@ func main() {
 		auth = newAuthState(true, passwordHash)
 	}
 
+	uploadEnabled, err := decideUpload(*noPassword, *allowUpload, func() (bool, error) {
+		return askEnableUpload(os.Stdin, os.Stderr)
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+	upload := uploadConfig{enabled: uploadEnabled, maxSize: maxUpload}
+
 	addr := fmt.Sprintf("%s:%d", *bind, *port)
 
 	if !*quiet && term.IsTerminal(int(os.Stderr.Fd())) {
@@ -118,6 +138,11 @@ func main() {
 	fmt.Printf("Catscope v%s\n", version)
 	fmt.Printf("Serving files from: %s\n", topDir)
 	fmt.Printf("Listening on: http://%s\n", addr)
+	if upload.enabled {
+		fmt.Println("Upload: enabled")
+	} else {
+		fmt.Println("Upload: disabled")
+	}
 
 	if *bind == "0.0.0.0" {
 		fmt.Printf("WARNING: Binding to 0.0.0.0 - all files in %s will be accessible from any network host.\n", topDir)
@@ -127,11 +152,38 @@ func main() {
 	defer watcher.close()
 
 	allowed := buildHostAllowlist(*bind, os.Hostname, extraHosts)
-	handler := newHandler(topDir, watcher, auth, allowed)
+	handler := newHandler(topDir, watcher, auth, allowed, upload)
 
 	slog.Info("starting server", "addr", addr)
 	if err := http.ListenAndServe(addr, handler); err != nil {
 		slog.Error("server error", "error", err)
 		os.Exit(1)
 	}
+}
+
+// checkUploadFlags validates the upload flags and returns the per-file
+// upload limit in bytes. --allow-upload is rejected with --no-password,
+// because upload must never be open to anyone who can reach the server.
+func checkUploadFlags(noPassword, allowUpload bool, maxUploadSize string) (int64, error) {
+	if noPassword && allowUpload {
+		return 0, errors.New("--allow-upload cannot be used with --no-password")
+	}
+	size, err := parseSize(maxUploadSize)
+	if err != nil {
+		return 0, fmt.Errorf("--max-upload-size: %w", err)
+	}
+	return size, nil
+}
+
+// decideUpload decides whether upload is enabled. It is always disabled
+// with --no-password and enabled with --allow-upload. Otherwise ask is
+// called (after the password prompt) and its answer decides.
+func decideUpload(noPassword, allowUpload bool, ask func() (bool, error)) (bool, error) {
+	switch {
+	case noPassword:
+		return false, nil
+	case allowUpload:
+		return true, nil
+	}
+	return ask()
 }

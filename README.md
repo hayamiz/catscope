@@ -35,6 +35,8 @@ Open [http://localhost:4567](http://localhost:4567/) in your browser. Files in t
 | `--directory DIR` | `-C` | Current directory | Directory to serve files from |
 | `--no-password` | — | — | Skip password authentication |
 | `--allowed-host NAME` | — | — | Accept this host name in the `Host` header (comma-separated or repeated; see below) |
+| `--allow-upload` | — | — | Enable file upload without asking (not with `--no-password`; see below) |
+| `--max-upload-size SIZE` | — | `100MB` | Maximum size of one uploaded file (`500MB`, `2GB`; `0` for no limit) |
 | `--system-update` | — | — | Self-update the binary to the latest release |
 | `--version` | `-v` | — | Display version and exit |
 
@@ -62,7 +64,7 @@ To open catscope by another name, such as a fully qualified domain name, list it
 catscope --bind 0.0.0.0 --allowed-host devbox.lab.example.jp,files.example.com
 ```
 
-Behind a reverse proxy, the proxy must pass the original `Host` header, and that name must be given to `--allowed-host`. Proxies that rewrite `Host` are not supported (live reload over WebSocket would be rejected). For nginx:
+Behind a reverse proxy, the proxy must pass the original `Host` header, and that name must be given to `--allowed-host`. Proxies that rewrite `Host` are not supported (live reload over WebSocket and uploads would be rejected). For nginx:
 
 ```nginx
 location / {
@@ -74,6 +76,19 @@ location / {
 }
 ```
 
+### File upload
+
+Upload is off by default. After you enter the password at startup, catscope asks `Enable file upload? [y/N]`; answer `y` to enable it, or start with `--allow-upload` to skip the question. Upload is never available with `--no-password`.
+
+When enabled, drag files from your file manager onto the directory tree (a directory row uploads into that directory, a file row into the file's directory, the blank area to the top), or onto the window area to open the upload dialog, where you can choose the destination and what to do with files whose names already exist (rename, overwrite or skip). The **Upload** button in the header opens the same dialog with a file chooser. Folders are not uploaded.
+
+From the command line, with a session cookie from the browser:
+
+```bash
+curl -b 'catscope_session=...' -H 'Content-Type: application/octet-stream' \
+     --data-binary @report.pdf 'http://127.0.0.1:4567/api/upload/docs?name=report.pdf&conflict=rename'
+```
+
 ## Features
 
 - **Single binary** — all frontend assets embedded, no external dependencies
@@ -83,6 +98,7 @@ location / {
 - **Live reload** — files auto-refresh when modified (WebSocket + fsnotify)
 - **Clipboard copy** — one-click copy for text file contents
 - **Download** — download any file directly from the browser
+- **Upload** — optional drag-and-drop upload with a destination dialog, conflict handling and progress (requires a password)
 - **Security** — path traversal prevention; localhost-only by default; Host header and WebSocket Origin validation against DNS rebinding
 
 ## Optional Dependencies
