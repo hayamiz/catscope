@@ -129,7 +129,7 @@ When a fix changes user-visible behavior, update `doc/SPEC.md` as well.
 ## Verification
 
 ```bash
-go vet ./...
+make lint   # go vet ./... and gofmt check
 go test ./...
 # When frontend behavior changes:
 (cd e2e && npx playwright test)

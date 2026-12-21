@@ -156,7 +156,7 @@ EPS conversion is optional. When ImageMagick is not available, return `501 Not I
 
 ## Code Quality
 
-- Run `go vet ./...` before committing — it must pass cleanly.
+- Run `make lint` (`go vet ./...` plus the `gofmt` check) before committing — it must pass cleanly.
 - Run `go test ./...` before committing — all tests must pass.
 - Do not ignore errors. Handle every error explicitly or document why it is safe to ignore with a comment.
 - Use `context.Context` for cancellation in long-running operations.

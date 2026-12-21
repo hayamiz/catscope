@@ -143,22 +143,22 @@ func TestHandleRenderMarkdownGFM(t *testing.T) {
 		contains string
 	}{
 		{
-			name: "pipe table renders as HTML table",
+			name:     "pipe table renders as HTML table",
 			markdown: "| Name | Value |\n| --- | --- |\n| foo | bar |\n",
 			contains: "<table>",
 		},
 		{
-			name: "strikethrough renders as del",
+			name:     "strikethrough renders as del",
 			markdown: "~~deleted text~~\n",
 			contains: "<del>deleted text</del>",
 		},
 		{
-			name: "autolink renders as anchor",
+			name:     "autolink renders as anchor",
 			markdown: "Visit https://example.com for info.\n",
 			contains: `<a href="https://example.com"`,
 		},
 		{
-			name: "task list renders as list items",
+			name:     "task list renders as list items",
 			markdown: "- [x] done\n- [ ] todo\n",
 			contains: "<li>",
 		},
@@ -210,16 +210,16 @@ func TestHandleRenderXML(t *testing.T) {
 				"&lt;channel&gt;",
 				"&lt;item&gt;",
 				"&lt;description&gt;",
-				"Test Feed",     // text content preserved
-				"Hello world",   // text content preserved
+				"Test Feed",   // text content preserved
+				"Hello world", // text content preserved
 			},
 		},
 		{
 			name: "XML declaration is escaped",
 			xml:  `<?xml version="1.0"?><root/>`,
 			contains: []string{
-				"&lt;?xml",  // XML declaration escaped
-				"&lt;root",  // self-closing tag escaped
+				"&lt;?xml", // XML declaration escaped
+				"&lt;root", // self-closing tag escaped
 			},
 		},
 		{
@@ -280,9 +280,9 @@ func TestRenderSyntaxHighlightedXML(t *testing.T) {
 	// Test the renderSyntaxHighlighted function directly to ensure
 	// XML tags are properly HTML-escaped in the chroma output.
 	tests := []struct {
-		name        string
-		xml         string
-		mustContain []string
+		name           string
+		xml            string
+		mustContain    []string
 		mustNotContain []string
 	}{
 		{
