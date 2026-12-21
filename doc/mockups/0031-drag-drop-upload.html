@@ -1,0 +1,1843 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>catscope アップロードの設計</title>
+<meta name="claude:search" content="ファイルブラウザcatscopeに、ドラッグ＆ドロップによるファイルのアップロードを加えるための設計の確認ページ。左のファイルツリーと右側のウィンドウ領域に、疑似的なファイルや手元のファイルをドロップして動きを試せる操作可能なモックアップがあり、その下で同名ファイルの扱いや機能の有効化などを選んで答える。判断シート、UIのプロトタイプ、設計レビューに当たる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<!-- wa:begin base.css (work-artifacts kit。直すときはキットを直し、kit_apply.py で写す) -->
+<style id="wa-base-css">
+/* work-artifacts kit: base.css
+   明暗の token、ページの骨組み、決めることの表（P1）、判断カード（P2）、返事の欄（P3・P9）、
+   コメント欄（P5）、スライドのペイン（P4）の見た目。ページの側で --wa-* を上書きして色や字を変える。
+   直すときはキットを直し、scripts/kit_apply.py で各ページに写す。 */
+:root {
+  --wa-bg: #f7f7f4;
+  --wa-surface: #ffffff;
+  --wa-panel: #eeeeea;
+  --wa-ink: #1b1f24;
+  --wa-ink-2: #545c66;
+  --wa-line: #dadad4;
+  --wa-accent: #2f4f8f;
+  --wa-accent-soft: #e5ebf6;
+  --wa-flag: #94560b;
+  --wa-flag-soft: #f7eadb;
+  --wa-ok: #2b6b3d;
+  --wa-ok-soft: #e1f0e4;
+  --wa-bad: #a3362b;
+  --wa-shade: rgba(10, 14, 20, 0.84);
+  --wa-font: "IBM Plex Sans JP", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+  --wa-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --wa-pane-w: minmax(0, 1fr);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --wa-bg: #14181d; --wa-surface: #1b2027; --wa-panel: #171c22; --wa-ink: #e5e9ee; --wa-ink-2: #a6b0bb;
+    --wa-line: #2e3640; --wa-accent: #8fb0ee; --wa-accent-soft: #1f2b40; --wa-flag: #f0a85f; --wa-flag-soft: #3a2b19;
+    --wa-ok: #85cf95; --wa-ok-soft: #1a3221; --wa-bad: #f08a7e; --wa-shade: rgba(0, 0, 0, 0.88);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --wa-bg: #14181d; --wa-surface: #1b2027; --wa-panel: #171c22; --wa-ink: #e5e9ee; --wa-ink-2: #a6b0bb;
+  --wa-line: #2e3640; --wa-accent: #8fb0ee; --wa-accent-soft: #1f2b40; --wa-flag: #f0a85f; --wa-flag-soft: #3a2b19;
+  --wa-ok: #85cf95; --wa-ok-soft: #1a3221; --wa-bad: #f08a7e; --wa-shade: rgba(0, 0, 0, 0.88);
+  color-scheme: dark;
+}
+
+/* ---- 骨組み ---- */
+*, *::before, *::after { box-sizing: border-box; }
+/* hidden を display の指定より優先する（artifact の外枠は同じ reset を足すが、ローカルで開いたときには無い） */
+[hidden]:not([hidden="until-found" i]) { display: none !important; }
+body { margin: 0; background: var(--wa-bg); color: var(--wa-ink); font-family: var(--wa-font); font-size: 15px; line-height: 1.75; }
+.wa-main {
+  min-width: 0; max-width: 52rem; margin: 0 auto; display: grid; gap: 34px;
+  padding: 26px max(16px, env(safe-area-inset-right, 0px)) 72px max(16px, env(safe-area-inset-left, 0px));
+}
+.wa-main > * { min-width: 0; }
+.wa-main h1 { font-size: clamp(22px, 3vw, 29px); line-height: 1.35; margin: 0; text-wrap: balance; }
+.wa-main section > h2 { font-size: 19px; line-height: 1.45; margin: 0 0 4px; }
+.wa-lead { color: var(--wa-ink-2); font-size: 14px; margin: 0 0 14px; }
+.wa-small { color: var(--wa-ink-2); font-size: 12.5px; }
+.wa-main code { font-family: var(--wa-mono); font-size: 12.5px; background: var(--wa-panel); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.wa-main a { color: var(--wa-accent); }
+.wa-main details.wa-block { background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 10px; padding: 12px 16px; }
+.wa-main details.wa-block > summary { cursor: pointer; font-weight: 700; }
+.wa-main details.wa-block[open] > summary { margin-bottom: 10px; }
+
+/* ---- 小さな印 ---- */
+.wa-chip { display: inline-block; font-size: 11.5px; line-height: 1.7; padding: 0 8px; border-radius: 999px; background: var(--wa-accent-soft); color: var(--wa-accent); white-space: nowrap; }
+.wa-chip.flag { background: var(--wa-flag-soft); color: var(--wa-flag); }
+.wa-chip.done { background: var(--wa-ok-soft); color: var(--wa-ok); }
+.wa-chip.mute { background: var(--wa-panel); color: var(--wa-ink-2); }
+.wa-id { font-family: var(--wa-mono); font-size: 12.5px; font-weight: 500; color: var(--wa-accent); white-space: nowrap; }
+
+/* ---- ボタンと入力 ---- */
+.wa-btn { font: inherit; font-size: 13.5px; line-height: 1.4; border: 1px solid var(--wa-accent); color: var(--wa-accent); background: transparent; border-radius: 8px; padding: 7px 12px; cursor: pointer; min-height: 36px; }
+.wa-btn:hover { background: var(--wa-accent-soft); }
+.wa-btn.primary { background: var(--wa-accent); color: var(--wa-surface); }
+.wa-btn.primary:hover { filter: brightness(1.08); }
+.wa-btn.quiet { border-color: var(--wa-line); color: var(--wa-ink-2); }
+.wa-btn.armed { border-color: var(--wa-bad); color: var(--wa-bad); }
+.wa-link { font: inherit; font-size: 12.5px; color: var(--wa-ink-2); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.wa-main textarea, .wa-ta {
+  font: inherit; font-size: 13.5px; line-height: 1.6; width: 100%; min-height: 56px; resize: vertical;
+  border: 1px solid var(--wa-line); border-radius: 8px; padding: 8px 10px; background: var(--wa-bg); color: var(--wa-ink);
+}
+.wa-btn:focus-visible, .wa-link:focus-visible, .wa-main textarea:focus-visible, .wa-seg button:focus-visible,
+.wa-pane button:focus-visible, .wa-pane img:focus-visible, .wa-bar button:focus-visible, .wa-bar a:focus-visible {
+  outline: 2px solid var(--wa-accent); outline-offset: 2px;
+}
+.wa-label { display: block; font-size: 12.5px; color: var(--wa-ink-2); }
+
+/* ---- P1 決めることの表 ---- */
+.wa-tablewrap { overflow-x: auto; background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 10px; }
+.wa-table { border-collapse: collapse; width: 100%; font-size: 13.5px; line-height: 1.55; }
+.wa-table th, .wa-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--wa-line); }
+.wa-table thead th { font-size: 12px; font-weight: 500; color: var(--wa-ink-2); background: var(--wa-panel); white-space: nowrap; }
+.wa-table tr:last-child td { border-bottom: 0; }
+.wa-table tr.wa-grp td { background: var(--wa-panel); font-size: 12.5px; font-weight: 700; color: var(--wa-ink-2); padding: 5px 10px; }
+.wa-table td.wa-q { min-width: 12em; }
+.wa-table td.wa-rec { min-width: 10em; }
+.wa-table td.wa-st { white-space: nowrap; }
+.wa-table a.wa-id { text-decoration: none; }
+.wa-table tr.wa-retired td { color: var(--wa-ink-2); text-decoration: line-through; text-decoration-color: var(--wa-line); }
+details.wa-c { margin-top: 10px; }
+details.wa-c > summary { cursor: pointer; font-size: 13.5px; color: var(--wa-ink-2); padding: 4px 0; }
+details.wa-c > summary b { color: var(--wa-ink); }
+details.wa-c[open] > summary { margin-bottom: 8px; }
+
+/* ---- P2 判断カード ---- */
+.wa-cards { display: grid; gap: 12px; }
+.wa-card { background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; scroll-margin-top: 16px; }
+.wa-card.answered { border-left: 4px solid var(--wa-ok); }
+.wa-card.retired { opacity: .72; }
+.wa-card.wa-hl { box-shadow: 0 0 0 2px var(--wa-accent); }
+.wa-card-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.wa-card h3 { font-size: 15.5px; line-height: 1.5; margin: 0; flex: 1 1 260px; }
+.wa-why { color: var(--wa-ink-2); font-size: 13.5px; margin: 0; }
+.wa-card fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.wa-card legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.wa-opt { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; padding: 7px 10px; border: 1px solid var(--wa-line); border-radius: 8px; cursor: pointer; }
+.wa-opt:hover { background: var(--wa-accent-soft); }
+.wa-opt input { margin: 5px 0 0; accent-color: var(--wa-accent); }
+.wa-opt:has(input:checked) { border-color: var(--wa-accent); background: var(--wa-accent-soft); }
+.wa-opt:has(input:disabled) { cursor: default; }
+.wa-opt .wa-lab { font-size: 14px; }
+.wa-opt .wa-def { font-size: 11.5px; color: var(--wa-accent); border: 1px solid var(--wa-accent); border-radius: 4px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
+.wa-opt .wa-imp { display: block; color: var(--wa-ink-2); font-size: 12.5px; }
+.wa-card-foot { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+
+/* ---- P3・P9 返事の欄 ---- */
+.wa-panel { background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; }
+.wa-panel-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.wa-count { font-weight: 700; }
+.wa-status { font-size: 12.5px; color: var(--wa-ink-2); }
+.wa-status.bad, .wa-msg.bad { color: var(--wa-bad); }
+.wa-msg { font-size: 12.5px; color: var(--wa-ok); min-height: 1.2em; }
+.wa-panel details > summary { cursor: pointer; font-size: 12.5px; color: var(--wa-ink-2); }
+.wa-json { font-family: var(--wa-mono); font-size: 12px; min-height: 160px; margin-top: 6px; }
+.wa-bar {
+  position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 20;
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap; max-width: calc(100vw - 24px);
+  background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 10px; padding: 6px 8px 6px 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .12); font-size: 13px;
+}
+.wa-bar.wa-hide { display: none; }
+.wa-bar .wa-btn { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+body.wa-has-bar .wa-main { padding-bottom: 110px; }
+
+/* ---- P5 コメント欄 ---- */
+.wa-cmt { display: grid; gap: 6px; }
+.wa-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.wa-seg button { font: inherit; font-size: 12.5px; line-height: 1.4; min-height: 30px; padding: 3px 10px; border: 1px solid var(--wa-line); border-radius: 999px; background: var(--wa-surface); color: var(--wa-ink-2); cursor: pointer; }
+.wa-seg button[aria-pressed="true"] { border-color: var(--wa-accent); background: var(--wa-accent-soft); color: var(--wa-accent); font-weight: 700; }
+.wa-seg button[data-st="fix"][aria-pressed="true"] { border-color: var(--wa-flag); background: var(--wa-flag-soft); color: var(--wa-flag); }
+.wa-seg button[data-st="ok"][aria-pressed="true"] { border-color: var(--wa-ok); background: var(--wa-ok-soft); color: var(--wa-ok); }
+.wa-prev { font-size: 12.5px; color: var(--wa-ink-2); border-left: 3px solid var(--wa-line); padding: 2px 0 2px 10px; white-space: pre-wrap; }
+.wa-qa { border: 1px dashed var(--wa-flag); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; background: var(--wa-flag-soft); }
+.wa-qa.answered { border-style: solid; border-color: var(--wa-line); background: transparent; }
+.wa-qa p { margin: 0; font-size: 13.5px; }
+.wa-qa .wa-opt { background: var(--wa-surface); }
+.wa-scards { display: grid; gap: 12px; }
+.wa-scard { background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; scroll-margin-top: 16px; }
+.wa-scard.has { border-left: 4px solid var(--wa-ok); }
+.wa-scard.wa-on { border-color: var(--wa-accent); box-shadow: 0 0 0 1px var(--wa-accent); }
+.wa-scard-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.wa-scard h3 { font-size: 15px; line-height: 1.5; margin: 0; flex: 1 1 240px; }
+.wa-scard .wa-sum { color: var(--wa-ink-2); font-size: 13.5px; margin: 0; }
+.wa-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+
+/* ---- P4 スライド・図のペイン ---- */
+.wa-shell { display: grid; grid-template-columns: minmax(0, 52rem) var(--wa-pane-w); align-items: start; }
+.wa-shell > .wa-main { margin: 0; padding-right: 24px; }
+.wa-pane {
+  position: sticky; top: env(safe-area-inset-top, 0px); height: 100vh; overflow-y: auto; min-width: 0;
+  background: var(--wa-panel); border-left: 1px solid var(--wa-line);
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 32px 14px;
+}
+.wa-pane-head { position: sticky; top: 0; z-index: 2; background: var(--wa-panel); padding: 10px 0 8px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.wa-pane-head .wa-pane-lbl { font-size: 12.5px; font-weight: 700; color: var(--wa-ink-2); margin-right: 4px; }
+.wa-pane-head button { font: inherit; font-family: var(--wa-mono); font-size: 12.5px; min-width: 32px; min-height: 30px; border: 1px solid var(--wa-line); background: var(--wa-surface); color: var(--wa-ink); border-radius: 6px; cursor: pointer; }
+.wa-pane-head button.act { background: var(--wa-accent); border-color: var(--wa-accent); color: var(--wa-surface); }
+.wa-pane-head .wa-pane-hide { display: none; margin-left: auto; font-family: var(--wa-font); padding: 0 10px; }
+.wa-pane-note { font-size: 12px; color: var(--wa-ink-2); margin: 0 0 10px; }
+.wa-pane figure { margin: 0 0 14px; padding: 4px; border: 2px solid transparent; border-radius: 8px; }
+.wa-pane figure.on { border-color: var(--wa-accent); }
+.wa-pane img { display: block; width: 100%; height: auto; border: 1px solid var(--wa-line); background: #fff; cursor: zoom-in; border-radius: 3px; }
+.wa-pane figcaption { font-size: 12.5px; color: var(--wa-ink-2); margin-top: 4px; display: flex; gap: 6px; }
+.wa-pane figcaption b { font-family: var(--wa-mono); color: var(--wa-accent); font-weight: 500; }
+@media (max-width: 1099px) {
+  .wa-shell { display: flex; flex-direction: column; }
+  .wa-shell > .wa-main { padding-right: max(16px, env(safe-area-inset-right, 0px)); margin: 0 auto; width: 100%; }
+  .wa-pane {
+    order: -1; position: sticky; top: env(safe-area-inset-top, 0px); height: auto; max-height: 42vh; z-index: 5; width: 100%;
+    overflow-x: auto; overflow-y: hidden; display: flex; gap: 10px; border-left: 0; border-bottom: 1px solid var(--wa-line);
+    padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+    scroll-snap-type: x mandatory;
+  }
+  .wa-pane-head { position: static; flex-direction: column; flex-wrap: nowrap; padding: 0; overflow-y: auto; max-height: 38vh; flex: 0 0 auto; }
+  .wa-pane-head .wa-pane-lbl, .wa-pane-note { display: none; }
+  .wa-pane-head .wa-pane-hide { display: inline-block; margin-left: 0; }
+  .wa-pane figure { flex: 0 0 auto; width: min(78vw, 64vh); margin: 0; scroll-snap-align: start; }
+  .wa-pane.min figure { display: none; }
+}
+.wa-zoom {
+  position: fixed; inset: 0; z-index: 30; background: var(--wa-shade); display: flex; align-items: center; justify-content: center; cursor: zoom-out;
+  padding: calc(env(safe-area-inset-top, 0px) + 16px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(16px, env(safe-area-inset-left, 0px));
+}
+.wa-zoom img { max-width: 100%; max-height: 100%; background: #fff; }
+img[data-zoom] { cursor: zoom-in; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+<!-- wa:end base.css -->
+<style>
+/* ページ固有の見た目 */
+html, body { overflow-x: clip; }
+.eyebrow { font-size: 13px; color: var(--wa-accent); font-weight: 700; }
+.meta { color: var(--wa-ink-2); font-size: 13.5px; }
+.status { background: var(--wa-surface); border: 1px solid var(--wa-line); border-left: 4px solid var(--wa-accent); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.status p { margin: 0; }
+.status p + p { margin-top: 4px; }
+.foot { color: var(--wa-ink-2); font-size: 13px; border-top: 1px solid var(--wa-line); padding-top: 14px; }
+.foot ul { margin: 4px 0 0; padding-left: 1.2em; }
+.wide { width: min(1120px, calc(100vw - 32px)); margin-inline: calc((100% - min(1120px, calc(100vw - 32px))) / 2); }
+
+/* 設定の札 */
+.mk-set { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin: 0 0 10px; }
+.mk-set a { text-decoration: none; border: 1px solid var(--wa-line); background: var(--wa-surface); border-radius: 999px; padding: 2px 10px; color: var(--wa-ink); }
+.mk-set a b { color: var(--wa-accent); font-weight: 500; }
+
+/* 疑似デスクトップ */
+.desk { background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 8px 8px 0 0; border-bottom: 0; padding: 10px 12px; }
+.desk-cap { font-size: 13px; color: var(--wa-ink-2); margin: 0 0 8px; }
+.desk-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--wa-line); background: var(--wa-bg); color: var(--wa-ink); border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 13.5px; cursor: grab; user-select: none; min-height: 40px; }
+.chip small { color: var(--wa-ink-2); font-size: 12px; }
+.chip[aria-pressed="true"] { border-color: var(--wa-accent); background: var(--wa-accent-soft); box-shadow: inset 0 0 0 1px var(--wa-accent); }
+.chip svg { width: 16px; height: 16px; flex: none; }
+.chip:focus-visible, .scn button:focus-visible { outline: 2px solid var(--wa-accent); outline-offset: 2px; }
+
+/* モックアップの枠（catscope の見た目。ページの明暗によらず明るい） */
+.mk { color-scheme: light; position: relative; height: clamp(440px, 52vw, 540px); display: flex; flex-direction: column; border: 1px solid #9aa5ad; border-radius: 0 0 8px 8px; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #222; background: #e0e0e0; }
+.mk-hd { background: #008CBA; color: #fff; padding: 0 12px; height: 38px; display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; flex: none; }
+.mk-hd .v { font-size: 11px; font-weight: 400; opacity: .8; }
+.mk-hd .fake { border: 1px solid rgba(255,255,255,.5); border-radius: 3px; padding: 1px 7px; font-size: 12px; font-weight: 400; opacity: .7; }
+.mk-hd button { margin-left: auto; border: 1px solid #fff; background: rgba(255,255,255,.2); color: #fff; border-radius: 3px; font: inherit; font-size: 12px; font-weight: 400; padding: 2px 8px; cursor: pointer; }
+.mk-body { flex: 1; display: flex; min-height: 0; position: relative; }
+#mk-side { width: clamp(132px, 27%, 250px); background: #f5f5f5; border-right: 1px solid #ddd; position: relative; display: flex; flex-direction: column; flex: none; }
+#mk-tree { flex: 1; overflow: auto; padding: 4px 2px 40px; border-radius: 4px; }
+#mk-tree ul { list-style: none; margin: 0; padding: 0; }
+#mk-tree li { border-radius: 4px; }
+.mk-row { display: flex; align-items: center; gap: 5px; padding-top: 3px; padding-bottom: 3px; padding-right: 6px; font-size: 13px; white-space: nowrap; cursor: pointer; border-radius: 3px; }
+.mk-row:hover { background: #e3e3e3; }
+.mk-row .tw { width: 10px; color: #666; font-size: 10px; flex: none; }
+.mk-row svg { width: 15px; height: 15px; flex: none; }
+.mk-row .nm { overflow: hidden; text-overflow: ellipsis; }
+.mk-row.mk-new { background: #fff3b0; }
+#mk-tree li.hl { background: rgba(0,140,186,.12); box-shadow: inset 0 0 0 2px #008CBA; }
+#mk-tree.hl-top { background: rgba(0,140,186,.08); box-shadow: inset 0 0 0 2px #008CBA; }
+#mk-tree .mk-row.hl-src { text-decoration: underline dotted #008CBA; }
+#mk-tip { position: absolute; left: 6px; right: 6px; bottom: 6px; background: #008CBA; color: #fff; font-size: 12px; line-height: 1.4; padding: 5px 8px; border-radius: 4px; }
+#mk-main { flex: 1; position: relative; overflow: hidden; background: #e0e0e0; }
+.mk-win { position: absolute; background: #fff; border: 2px solid #b6edff; box-shadow: 0 0 5px 3px rgba(0,0,0,.3); display: flex; flex-direction: column; }
+.mk-tb { background: #008CBA; color: #fff; height: 26px; display: flex; align-items: center; padding: 0 8px; font-size: 13px; flex: none; }
+.mk-tb span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-tb button { border: 0; background: none; color: #fff; font-size: 13px; cursor: pointer; padding: 0 2px; }
+.mk-ct { flex: 1; overflow: hidden; padding: 8px 10px; font: 12px/1.5 "IBM Plex Mono", ui-monospace, Menlo, monospace; color: #333; white-space: pre; }
+.mk-ct svg { width: 100%; height: 100%; }
+#mk-ov { position: absolute; inset: 10px; border: 2px dashed #008CBA; background: rgba(255,255,255,.55); border-radius: 6px; display: none; align-items: center; justify-content: center; text-align: center; padding: 12px; font-size: 14px; color: #00566f; z-index: 40; }
+#mk-main.dragging #mk-ov { display: flex; }
+#mk-ov.on { background: rgba(214,240,250,.82); border-style: solid; }
+#mk-toast { position: absolute; right: 10px; bottom: 10px; width: min(300px, calc(100% - 20px)); background: #333; color: #fff; font-size: 12.5px; line-height: 1.5; padding: 8px 10px; border-radius: 5px; box-shadow: 0 2px 8px rgba(0,0,0,.3); z-index: 45; }
+#mk-toast.err { background: #a3362b; }
+#mk-toast .bar { height: 4px; background: rgba(255,255,255,.25); border-radius: 2px; margin-top: 5px; }
+#mk-toast .bar i { display: block; height: 100%; background: #8fd3ff; border-radius: 2px; }
+#mk-toast button { float: right; border: 0; background: none; color: #fff; cursor: pointer; font-size: 13px; }
+
+/* ダイアログ */
+.mk-modal { position: absolute; inset: 0; background: rgba(0,0,0,.38); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 10px; }
+.mk-dlg { width: min(680px, 100%); max-height: 100%; background: #fff; border: 2px solid #b6edff; box-shadow: 0 4px 18px rgba(0,0,0,.4); display: flex; flex-direction: column; }
+.mk-dh { background: #008CBA; color: #fff; padding: 6px 10px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; flex: none; }
+.mk-dh small { font-size: 12px; opacity: .9; }
+.mk-db { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px; padding: 10px; overflow: auto; min-height: 0; }
+.mk-cap { font-size: 12px; color: #555; font-weight: 700; margin-bottom: 4px; }
+.mk-list { list-style: none; margin: 0; padding: 0; border: 1px solid #ddd; border-radius: 4px; }
+.mk-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 8px; align-items: center; padding: 5px 8px; border-top: 1px solid #eee; font-size: 13px; }
+.mk-list li:first-child { border-top: 0; }
+.mk-list .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-list .sz { color: #777; font-size: 12px; }
+.mk-list .x { border: 0; background: none; cursor: pointer; color: #777; font-size: 15px; padding: 0 4px; }
+.mk-list .note { grid-column: 1 / -1; font-size: 12px; color: #555; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.mk-list .note.warn { color: #94560b; }
+.mk-list .note.bad { color: #a3362b; }
+.mk-list .note.ok { color: #2b6b3d; }
+.mk-list select { font: inherit; font-size: 12px; padding: 1px 2px; }
+.mk-list .pb { grid-column: 1 / -1; height: 4px; background: #e6e6e6; border-radius: 2px; }
+.mk-list .pb i { display: block; height: 100%; background: #008CBA; border-radius: 2px; }
+.mk-empty { padding: 14px 8px; color: #777; font-size: 13px; text-align: center; }
+.mk-dz { margin-top: 6px; border: 2px dashed #b9c6cc; border-radius: 4px; padding: 6px 8px; font-size: 12.5px; color: #555; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+.mk-dz.on { border-color: #008CBA; border-style: solid; background: #e6f6fc; color: #00566f; }
+.mk-dz button, .mk-df button { font: inherit; font-size: 13px; border: 1px solid #999; background: #f5f5f5; border-radius: 3px; padding: 3px 10px; cursor: pointer; color: #222; }
+.mk-path { font: 12.5px "IBM Plex Mono", ui-monospace, monospace; background: #f0f7fa; border: 1px solid #cfe3ea; border-radius: 3px; padding: 2px 6px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.mk-dtree ul { list-style: none; margin: 0; padding: 0; }
+.mk-path.nt { background: #fff3c4; border-color: #d9a400; font-weight: 700; }
+.mk-bulk { font-size: 12.5px; color: #94560b; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.mk-bulk select { font: inherit; font-size: 12px; }
+.req { margin: 0; padding-left: 1.2em; font-size: 15px; }
+.req li + li { margin-top: 4px; }
+.mk-dtree { list-style: none; margin: 0; padding: 2px; border: 1px solid #ddd; border-radius: 4px; max-height: 190px; overflow: auto; }
+.mk-dtree .mk-row.sel { background: #008CBA; color: #fff; }
+.mk-dtree .mk-row.sel .tw { color: #fff; }
+.mk-df { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 8px 10px; border-top: 1px solid #eee; flex: none; flex-wrap: wrap; }
+.mk-df .sum { margin-right: auto; font-size: 12.5px; color: #555; }
+.mk-df .go { background: #008CBA; border-color: #007aa3; color: #fff; }
+.mk-df .go:disabled { opacity: .45; cursor: default; }
+@media (max-width: 620px) { .mk-db { grid-template-columns: minmax(0, 1fr); } .mk-dtree { max-height: 120px; } }
+
+/* 試す操作と記録 */
+.scn { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 13px; }
+.scn button { font: inherit; font-size: 13px; border: 1px solid var(--wa-line); background: var(--wa-surface); color: var(--wa-ink); border-radius: 6px; padding: 6px 10px; cursor: pointer; min-height: 36px; }
+.scn button:disabled { opacity: .45; cursor: default; }
+.scn .lbl { color: var(--wa-ink-2); }
+#mk-log { list-style: none; margin: 8px 0 0; padding: 8px 12px; background: var(--wa-panel); border-radius: 6px; font-size: 13px; min-height: 2.4em; }
+#mk-log li + li { margin-top: 2px; color: var(--wa-ink-2); }
+
+/* 設計の全体像 */
+.flow { display: grid; gap: 8px; }
+.flow .r { display: grid; grid-template-columns: minmax(0, 15em) 1.6em minmax(0, 1fr); align-items: center; gap: 8px; }
+.flow .z { background: var(--wa-accent-soft); border: 1px solid var(--wa-line); border-radius: 6px; padding: 6px 10px; font-size: 14px; }
+.flow .a { color: var(--wa-ink-2); text-align: center; }
+.flow .o { background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 6px; padding: 6px 10px; font-size: 14px; }
+.flow .o a, .steps a { font-size: 12.5px; margin-left: 4px; }
+.steps { counter-reset: s; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 1.8em minmax(0, 1fr); gap: 6px; font-size: 14px; }
+.steps li::before { content: counter(s); width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--wa-accent); color: var(--wa-surface); font-size: 12px; display: flex; align-items: center; justify-content: center; margin-top: 2px; }
+.box { background: var(--wa-surface); border: 1px solid var(--wa-line); border-radius: 8px; padding: 12px 16px; }
+.box h3 { font-size: 15px; margin: 0 0 8px; }
+.box p { margin: 8px 0 0; font-size: 14px; }
+@media (max-width: 600px) { .flow .r { grid-template-columns: minmax(0, 1fr); gap: 2px; } .flow .a { text-align: left; padding-left: 10px; } }
+@media (prefers-reduced-motion: reduce) { .mk-list .pb i, #mk-toast .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<main class="wa-main">
+  <header style="display:grid;gap:6px">
+    <div class="eyebrow">catscope｜チケット#0031</div>
+    <h1>ドラッグ＆ドロップによるアップロードの設計と動作イメージ</h1>
+    <div class="meta">2026-12-21作成。チケット<code>doc/issues/0031-drag-drop-file-upload.md</code>の要件と、現在のコード（<code>server.go</code>、<code>auth.go</code>、<code>frontend/js/app.js</code>）、<code>doc/SPEC.md</code>を読んだうえでの設計案</div>
+  </header>
+
+  <div class="status">
+    <p><b>いまの段階：設計案（第1版）の確認。</b>モックアップで動きを試し、決めることに答えてください。D1〜D3（A）は、回答があるまで実装に入りません。D4以降は、答えなければ勧めのとおりに進めます。</p>
+    <p class="wa-small">モックアップは、下の判断カードで選んだ案のとおりに動きます。未回答の項目は勧めの案で動き、選び直すとその場で動きが変わります。</p>
+  </div>
+
+  <section id="req">
+    <h2>作るもの</h2>
+    <ul class="req">
+      <li>OSのファイルマネージャ（エクスプローラなど）から、catscopeの画面にファイルをドラッグ＆ドロップしてアップロードする。複数のファイルを一度に扱える。</li>
+      <li>左のファイルツリーにドロップすると、ドロップした位置で決まるディレクトリにすぐアップロードする。</li>
+      <li>右側のウィンドウ領域にドロップすると、アップロードダイアログが開く。ダイアログでファイルの一覧を確かめ、アップロード先のディレクトリを選んでからアップロードする。ダイアログにさらにドロップすると、一覧に加わる。</li>
+      <li>catscopeのサーバにとって、初めての書き込みの機能になる。今のエンドポイントはすべて読み取り（GET）だけである。</li>
+    </ul>
+    <p class="wa-small">このページの語：「トップ」は、ワークスペースの最上位のディレクトリ（catscopeが配信しているディレクトリ）。「勧め」は、このページが推す案。</p>
+  </section>
+
+  <section id="decide">
+    <h2>決めること</h2>
+    <p class="wa-lead">返事がないと進まないもの（A）、見え方が変わるもの（B）、既定で決着するもの（C）の順。答えない項目は勧めのとおりに進める。</p>
+    <div data-wa="table"></div>
+  </section>
+
+  <section id="mock">
+    <h2>動作イメージ</h2>
+    <p class="wa-lead">上の帯のファイルを押して選び（複数可）、ドラッグして下の画面にドロップする。エクスプローラなどから手元のファイルをドロップしても試せる（名前とサイズだけを読み、どこにも送らない）。ドラッグできない端末では、画面の下のボタンで同じ操作を試せる。</p>
+    <div class="mk-set" id="mk-set"></div>
+    <div class="wide">
+      <div class="desk">
+        <p class="desk-cap">デスクトップ（疑似）：ここからドラッグする</p>
+        <div class="desk-row" id="mk-desk"></div>
+      </div>
+      <div class="mk" id="mk">
+        <div class="mk-hd">Catscope <span class="v">v2.4.0</span><span class="fake">Fira Code ▾</span><span class="fake">▦</span><button type="button" id="mk-hbtn" hidden>アップロード</button></div>
+        <div class="mk-body">
+          <div id="mk-side">
+            <div id="mk-tree"></div>
+            <div id="mk-tip" hidden></div>
+          </div>
+          <div id="mk-main">
+            <div class="mk-win" data-file="README.md" style="left:4%;top:5%;width:56%;height:56%">
+              <div class="mk-tb"><span>README.md</span><button type="button" aria-label="閉じる">✕</button></div>
+              <div class="mk-ct"># catscope
+A web-based file browser for
+remote development servers.
+
+## Usage
+  ./catscope -C ~/work
+</div>
+            </div>
+            <div class="mk-win" data-file="results/plot.png" style="left:38%;top:34%;width:58%;height:60%">
+              <div class="mk-tb"><span>results/plot.png</span><button type="button" aria-label="閉じる">✕</button></div>
+              <div class="mk-ct"><svg viewBox="0 0 200 110" preserveAspectRatio="none" aria-hidden="true"><path d="M10 100H195M10 100V5" stroke="#999" fill="none"/><path d="M12 92 C40 80 60 40 90 45 S140 20 190 14" stroke="#008CBA" stroke-width="2.5" fill="none"/><path d="M12 96 C50 90 80 70 110 72 S160 50 190 48" stroke="#c8371e" stroke-width="2" fill="none" stroke-dasharray="5 3"/></svg></div>
+            </div>
+            <div id="mk-ov">ここにドロップすると、アップロードダイアログが開く</div>
+            <div id="mk-toast" hidden></div>
+          </div>
+        </div>
+        <div id="mk-dlg-host"></div>
+      </div>
+    </div>
+    <div class="scn" id="mk-scn">
+      <span class="lbl">ドラッグの代わりに：選んだファイルを</span>
+      <button type="button" data-z="dir:src">ツリーのsrc/にドロップする</button>
+      <button type="button" data-z="file:docs/guide.md">ツリーのdocs/guide.mdの上にドロップする</button>
+      <button type="button" data-z="blank">ツリーの空白にドロップする</button>
+      <button type="button" data-z="main">右側の領域にドロップする</button>
+      <button type="button" data-z="win:results/plot.png">plot.pngのウィンドウにドロップする</button>
+      <button type="button" data-z="dialog" id="mk-z-dlg">ダイアログにドロップする</button>
+      <button type="button" id="mk-reset">最初の状態に戻す</button>
+    </div>
+    <div class="scn" id="mk-pv">
+      <span class="lbl">ドラッグ中の表示を見る：</span>
+      <button type="button" data-pv="dir:src">src/の上</button>
+      <button type="button" data-pv="file:docs/guide.md">docs/guide.mdの上</button>
+      <button type="button" data-pv="blank">ツリーの空白</button>
+      <button type="button" data-pv="main">右側の領域</button>
+    </div>
+    <ul id="mk-log" aria-live="polite"><li>操作の記録がここに出る。</li></ul>
+    <p class="wa-small">モックアップのファイル名とサイズは見本。アップロードは画面の中だけで再現し、実際には送らない。</p>
+    <div data-wa-comment="mock" data-label="モックアップ" data-placeholder="動きについて気づいたこと（任意）"></div>
+  </section>
+
+  <section id="design">
+    <h2>設計の全体像</h2>
+    <p class="wa-lead">ドロップした場所でアップロード先の決まり方が変わる。左のツリーはその場でアップロードし、右側の領域はダイアログで確かめてからアップロードする。どちらもサーバには1ファイルずつ送る。</p>
+    <div class="flow">
+      <div class="r"><div class="z">ツリーのディレクトリの上</div><div class="a">→</div><div class="o">そのディレクトリにすぐアップロードする</div></div>
+      <div class="r"><div class="z">ツリーのファイルの上</div><div class="a">→</div><div class="o">そのファイルと同じディレクトリ（勧め）か、トップ（チケットの仕様）にすぐアップロードする<a href="#card-D3">D3</a></div></div>
+      <div class="r"><div class="z">ツリーの空白</div><div class="a">→</div><div class="o">ワークスペースのトップにすぐアップロードする</div></div>
+      <div class="r"><div class="z">右側の領域（ウィンドウの上を含む）</div><div class="a">→</div><div class="o">ダイアログを開き、ドロップしたファイルを一覧に入れる。アップロード先はダイアログのツリーで選ぶ<a href="#card-D4">D4</a></div></div>
+      <div class="r"><div class="z">ダイアログを開いている間</div><div class="a">→</div><div class="o">どこにドロップしても一覧に加える。ダイアログは画面全体を覆い、後ろのツリーにはドロップできない<a href="#card-D7">D7</a></div></div>
+      <div class="r"><div class="z">どこにドロップしても共通</div><div class="a">→</div><div class="o">同名のファイルがあれば、アップロードダイアログで扱いを選ぶ（ツリーへのドロップでも同じ）<a href="#card-D2">D2</a>。フォルダは除いて知らせる<a href="#card-D5">D5</a>。ファイル以外（テキストやURL）のドラッグは受け付けない</div></div>
+    </div>
+
+    <div class="box" style="margin-top:16px">
+      <h3>右側の領域では、ウィンドウの上でもドロップできるようにする</h3>
+      <p>右側のウィンドウは、プレビューをiframeで表示している。iframeの上のドラッグは親のページに届かず、ファイルをドロップするとiframeがそのファイルを開いてしまうことがある。そこで、ファイルのドラッグが始まったら右側の領域を透明な要素で覆い、ドロップした位置のウィンドウは<code>document.elementsFromPoint</code>で調べる。モックアップも同じ作りにしてある。</p>
+    </div>
+
+    <div class="box" style="margin-top:12px">
+      <h3>ブラウザは、同名を確かめてから1ファイルずつ送る</h3>
+      <ol class="steps">
+        <li><div><b>ドロップを受ける</b>：<code>dataTransfer.types</code>に<code>Files</code>があるドラッグだけを扱う。フォルダは除き<a href="#card-D5">D5</a>、サイズの上限を超えるファイルはこの時点で失敗として示す<a href="#card-D10">D10</a>。</div></li>
+        <li><div><b>同名の確認</b>：アップロード先の一覧を<code>/api/lsdir/</code>で取り直し、同名のファイルを調べる。同名があれば、送る前にアップロードダイアログで扱いを選んでもらう<a href="#card-D2">D2</a>。大きいファイルを送ってから断られる無駄を避けるため、送信の前に確かめる。</div></li>
+        <li><div><b>送信</b>：1ファイルずつ<code>POST /api/upload/{dir...}?conflict=…</code>で送る。<code>conflict</code>には、選んだ扱い（<code>rename</code>、<code>overwrite</code>）か、同名が無かったファイルでは<code>fail</code>を付ける。1ファイルずつ送るので、ファイルごとに進捗と失敗を出せる。</div></li>
+        <li><div><b>応答</b>：200なら保存した名前が返る。409は送る間に同名のファイルができたこと、413はサイズの上限の超過、507はディスクの満杯を表す。409になったファイルは、ダイアログに戻して扱いを選び直してもらう。</div></li>
+        <li><div><b>表示の更新</b>：サーバのディレクトリの監視が<code>dir_changed</code>を送り、展開中のツリーが更新される。アップロード中にツリーへさらにドロップされたら、先のアップロードの後に続けて処理する。</div></li>
+      </ol>
+    </div>
+
+    <div class="box" style="margin-top:12px">
+      <h3>サーバは、要求とパスを検証してから書き込む</h3>
+      <ol class="steps">
+        <li><div><b>書き込みを許すか</b>：書き込みの機能が有効であること<a href="#card-D1">D1</a>。パスワード認証が有効ならセッションが必要。さらに、<code>Host</code>ヘッダが許可した名前（IPアドレス、<code>localhost</code>、新設の<code>--allowed-host</code>で指定した名前）であること、<code>Origin</code>ヘッダがあればそのホストが<code>Host</code>と一致することを確かめ、違えば403を返す。<code>Origin</code>の無い要求（curlなど、ブラウザ以外）は通す。</div></li>
+        <li><div><b>パスの検証</b>：アップロード先を<code>filepath.Abs</code>と<code>filepath.EvalSymlinks</code>で正規化する。アップロード先が<code>TOP_DIR</code>の外なら403、存在しなければ404を返す。ファイル名はベース名だけを受け付け、<code>/</code>、<code>\</code>、<code>..</code>、空の名前、<code>.catscope-upload-</code>で始まる名前は400で拒否する。</div></li>
+        <li><div><b>サイズ</b>：<code>http.MaxBytesReader</code>で上限（既定100MB、新設の<code>--max-upload-size</code>で変更）を超えたら413を返す<a href="#card-D10">D10</a>。ディスクが満杯なら507を返す。</div></li>
+        <li><div><b>書き込み</b>：同じディレクトリに一時ファイル（<code>.catscope-upload-*</code>）を作って書き込み、書き終えてから本来の名前に変える。途中で失敗したら一時ファイルを消すので、壊れたファイルは残らない。<code>os.CreateTemp</code>は権限0600で作るため、新しいファイルは0666からumaskを除いた権限に、上書きなら元のファイルと同じ権限に直す。一時ファイルは<code>/api/lsdir/</code>の一覧に出さない。</div></li>
+        <li><div><b>同名の扱い</b>：上書きのときは<code>os.Rename</code>で置き換える（元のファイルのハードリンクは引き継がない）。上書きしないときは<code>os.Link</code>で置き、既にファイルがあれば失敗する。このとき、<code>rename</code>なら番号を付けた名前で置き直し、<code>fail</code>なら409を返す。ハードリンクを使えないファイルシステムでは、<code>O_EXCL</code>で開いて書き込む方法に切り替える。</div></li>
+        <li><div><b>応答</b>：保存した名前をJSONで返す。</div></li>
+      </ol>
+      <p><b><code>Host</code>と<code>Origin</code>を検査する理由</b>：パスワード認証が有効なら、セッションのCookieが<code>SameSite=Strict</code>なので、他のサイトのページからの要求にはCookieが付かず、書き込みは通らない。<code>--no-password</code>ではCookieを使わないため、次の2つが通ってしまう。1つは、悪意のあるページが閲覧者のブラウザを通して<code>127.0.0.1:4567</code>へファイルを送る要求である（multipart形式のPOSTはプリフライト要求なしに送れる）。これは<code>Origin</code>の検査で防ぐ。もう1つは、攻撃者のドメインを<code>127.0.0.1</code>に解決させるDNSリバインディングである。このときは<code>Origin</code>と<code>Host</code>がどちらも攻撃者のドメインになり、両者の一致だけでは防げないので、<code>Host</code>を許可した名前に限って防ぐ。</p>
+      <p><b>既存の機能にも同じ問題がある</b>：今のcatscopeは<code>Host</code>を検査していない。そのため<code>--no-password</code>で起動していると、DNSリバインディングで読み取りのエンドポイント（<code>/file/</code>、<code>/api/lsdir/</code>など）からファイルを読まれうる。<code>Host</code>の検査はすべてのエンドポイントに必要なので、このチケットとは別のチケットにすることを勧める。</p>
+    </div>
+  </section>
+
+  <section id="cards">
+    <h2>判断</h2>
+    <p class="wa-lead">選ぶと保存され、モックアップの動きも変わる。メモは任意。既定で決着する項目（C）は折りたたんである。</p>
+    <div data-wa="cards"></div>
+  </section>
+
+  <section id="next">
+    <h2>次の行動</h2>
+    <ol class="steps">
+      <li><div><b>あなた</b>：モックアップを試し、D1〜D3に答える。D4以降は、答えなければ勧めのとおりに進める。<code>Host</code>の検査を既存のエンドポイントに入れる別のチケットを作るかも、全体へのコメントで知らせてほしい。</div></li>
+      <li><div><b>Claude</b>：回答を反映して設計を確定し、チケット#0031の<code>## Implementation Notes</code>と<code>doc/SPEC.md</code>に書く。</div></li>
+      <li><div><b>Claude</b>：サーバ（エンドポイント、検証、テスト）、フロントエンド（ドロップの処理、ダイアログ）、Playwrightのe2eテストの順に実装する。</div></li>
+    </ol>
+  </section>
+
+  <section id="general">
+    <h2>全体へのコメント</h2>
+    <p class="wa-lead">設計全体や、ここに無い論点への指摘。</p>
+    <div data-wa-comment="general" data-label="設計全体"></div>
+  </section>
+
+  <section id="reply">
+    <h2>返事の欄</h2>
+    <p class="wa-lead">「JSONをコピー」で、判断とコメントをまとめて写す。JSONでは、未回答の判断も勧めの選択肢で埋まり、<code>answered: false</code>が付く。Aの未回答は回答待ちとして扱う。</p>
+    <div data-wa="panel"></div>
+  </section>
+
+  <div class="foot">出典と関連
+    <ul>
+      <li>チケット：<code>doc/issues/0031-drag-drop-file-upload.md</code>（このページの控えは<code>doc/mockups/0031-drag-drop-upload.html</code>）</li>
+      <li>今のエンドポイントはすべてGET：<code>server.go</code>の21〜31行目</li>
+      <li>セッションのCookieは<code>SameSite=Strict</code>：<code>auth.go</code>の191〜216行目。認証の仕様は<code>doc/SPEC.md</code>の197行目</li>
+      <li>ディレクトリの監視と<code>dir_changed</code>：<code>doc/SPEC.md</code>の280〜341行目。プレビューの10MBの上限：同122行目</li>
+      <li>プレビューのiframe：<code>frontend/js/app.js</code>の328〜365行目</li>
+      <li><code>Host</code>と<code>Origin</code>の検査が無いこと：<code>*.go</code>（テストを除く）に、これらのヘッダを読む処理が無い</li>
+      <li>前情報のない読み手（別のモデル）による講評と、直した所：<code>doc/mockups/0031-drag-drop-upload.review.md</code></li>
+    </ul>
+  </div>
+</main>
+
+<script>
+window.WA_CONFIG = {
+  page: "catscope #0031 アップロードの設計",
+  source: "doc/mockups/0031-drag-drop-upload.html",
+  key: "catscope-0031-upload-v1",
+  task: "catscope#0031",
+  round: 1,
+  blank_means: "未回答：A（D1〜D3）は回答待ち、B・Cは勧めのとおり"
+};
+window.WA_DECISIONS = [
+  { id: "D1", group: "A", title: "アップロード機能を、どの条件で有効にするか", anchor: "#design",
+    why: "catscopeはこれまで読み取り専用だった。書き込みができると、.git/hooksやMakefile、シェルの設定ファイルを置き換えて、サーバ上でコードを実行させることにもつながる。特に、--no-passwordでループバック以外のアドレス（0.0.0.0など）で待ち受けると、同じネットワークの誰でも書き込める。--read-onlyと--allow-uploadは、新しく設けるフラグである。",
+    rec: "既定で有効、認証なしのネットワーク公開では無効", blank: "回答があるまで実装に入らない",
+    options: [
+      { v: "guard", label: "既定で有効。ただし--no-passwordでループバック以外のアドレスで待ち受けるときは無効にし、--allow-uploadで有効にする。--read-onlyでいつでも無効にできる", imp: "よくある使い方（パスワードあり、またはSSHの転送でlocalhostだけ）ではそのまま使え、認証のない書き込みをネットワークに開くことはない", def: true },
+      { v: "on", label: "既定で有効にし、--read-onlyで無効にできるようにする", imp: "設定は最も単純。--no-passwordと0.0.0.0を組み合わせると、同じネットワークの誰でも書き込める" },
+      { v: "optin", label: "既定で無効にし、--allow-uploadで有効にする", imp: "最も安全だが、使うたびにフラグが必要" } ] },
+  { id: "D2", group: "A", title: "同名のファイルがあるとき、どうするか", anchor: "#mock",
+    why: "catscopeには削除や改名の機能がないため、上書きしたファイルは画面からは戻せない。同名の有無は、送る前にブラウザがアップロード先の一覧で確かめる。",
+    rec: "ダイアログで確認", blank: "回答があるまで実装に入らない",
+    options: [
+      { v: "ask", label: "アップロードダイアログで1件ずつ選ぶ（初期値は別名で保存。2件以上ならまとめても選べる）。ツリーへのドロップでも、同名があるときだけダイアログで確認する", imp: "誤って上書きすることがない。同名があるときは、ツリーへのドロップでもすぐにはアップロードされない（要件の例外）", def: true },
+      { v: "rename", label: "確認せず、常に別名で保存する（main (1).go）", imp: "手間はないが、ファイルを差し替えたいときに上書きする手段がない" },
+      { v: "overwrite", label: "確認せず、常に上書きする", imp: "速いが、ドロップする場所を誤ると既存のファイルが失われる" } ] },
+  { id: "D3", group: "A", title: "ツリーでファイルの上にドロップしたとき、どこに入れるか", anchor: "#mock",
+    why: "勧めの案はチケットの仕様を変える。チケットの仕様ではトップに入れる。ただ、ツリーでは同じディレクトリのファイルがまとまって見えるため、深い階層のファイルの上にドロップしてトップに入ると意外に感じやすい。VS Codeのエクスプローラは、ファイルの上にドロップするとそのファイルのディレクトリに入れる。",
+    rec: "同じディレクトリ", blank: "回答があるまで実装に入らない",
+    options: [
+      { v: "parent", label: "そのファイルと同じディレクトリに入れる", imp: "ツリーの見た目のまとまりと一致する。トップに入れるには、空白かトップのファイルの上にドロップする", def: true },
+      { v: "top", label: "ワークスペースのトップに入れる（チケットの仕様のとおり）", imp: "規則は単純。ドラッグ中はツリー全体を強調して、トップに入ることを示す" } ] },
+  { id: "D4", group: "B", title: "ダイアログを開いたときのアップロード先の初期値", anchor: "#mock",
+    why: "右側の領域にドロップしたときは、ドロップした位置からはアップロード先が決まらない。",
+    rec: "前回のアップロード先",
+    options: [
+      { v: "last", label: "前回のアップロード先（初回はトップ）", imp: "同じディレクトリに続けて入れるときに選び直さなくてよい。気づかずに前回の場所へ入れないよう、トップ以外が初期値のときはアップロード先の表示を強調する。前回の場所はこのブラウザに保存し、無くなっていればトップに戻す", def: true },
+      { v: "top", label: "常にワークスペースのトップ", imp: "予測しやすいが、トップ以外に入れるたびに選び直す" },
+      { v: "window", label: "ドロップした位置のウィンドウのファイルと同じディレクトリ（ウィンドウの外ならトップ）", imp: "見ているファイルの隣に置くときは速い。ドロップする位置で初期値が変わる" } ] },
+  { id: "D5", group: "B", title: "フォルダがドロップされたとき、どうするか", anchor: "#mock",
+    why: "ファイルマネージャからはフォルダごとドラッグできる。中身をアップロードするには、サーバでディレクトリを作る処理が必要になる。",
+    rec: "除いて知らせる",
+    options: [
+      { v: "skip", label: "今回は対象外にし、フォルダを除いたことを知らせる", imp: "実装が小さい。フォルダの中身は、ファイルを選んでドロップできばアップロードできる", def: true },
+      { v: "recursive", label: "中身を再帰的にアップロードし、ディレクトリも作る", imp: "便利だが、ディレクトリの作成と、件数の多いアップロードの扱いが必要" } ] },
+  { id: "D6", group: "C", title: "ドラッグ中に、折りたたまれたディレクトリの上で止めたら展開するか", anchor: "#mock",
+    why: "深い階層に、ツリーへのドロップで直接入れるために必要。",
+    options: [
+      { v: "spring", label: "0.8秒止めると展開する", imp: "ツリーを先に開いておかなくてよい", def: true },
+      { v: "none", label: "展開しない", imp: "深い階層には、先に展開しておくかダイアログを使う" } ] },
+  { id: "D7", group: "C", title: "ダイアログを開いている間にドロップされたファイルの扱い", anchor: "#design",
+    why: "ダイアログは画面全体を覆うモーダルにし、後ろのツリーへのドロップと競合させない。",
+    options: [
+      { v: "anywhere", label: "どこにドロップしても一覧に加える", imp: "ドロップする場所を気にしなくてよい", def: true },
+      { v: "inside", label: "ダイアログの枠の中にドロップしたときだけ加える", imp: "枠の外にドロップすると何も起きない" } ] },
+  { id: "D8", group: "C", title: "同じ名前のファイルを一覧に二度加えたときの扱い", anchor: "#mock",
+    why: "別のフォルダから、同名のファイルを続けてドロップすることがある。",
+    options: [
+      { v: "replace", label: "後から加えた方で置き換え、置き換えたことを知らせる", imp: "一覧に同名が並ばない", def: true },
+      { v: "keep", label: "両方を残し、2つ目以降は別名で保存する", imp: "両方をアップロードできる" } ] },
+  { id: "D9", group: "C", title: "アップロード中のキャンセルボタンの動き", anchor: "#mock",
+    why: "複数のファイルを送っている途中で止めたいことがある。",
+    options: [
+      { v: "abort", label: "残りの転送を中止する。済んだファイルはそのまま残す", imp: "止めた時点までの結果が一覧に残る", def: true },
+      { v: "hide", label: "転送は続け、ダイアログだけを閉じる", imp: "結果は画面の隅のトーストで知らせる" } ] },
+  { id: "D10", group: "C", title: "アップロードのサイズの上限", anchor: "#design",
+    why: "ディスクを使い切る誤操作を防ぐ。サーバはファイルをメモリに溜めず一時ファイルに書くので、上限はディスクの都合で決める。",
+    options: [
+      { v: "limit", label: "1ファイル100MBまで。--max-upload-sizeで変えられる", imp: "大きいデータは、起動時のフラグで上限を上げる", def: true },
+      { v: "none", label: "上限を設けない", imp: "ディスクの空きがある限り書ける" } ] },
+  { id: "D11", group: "C", title: "ツリーにドロップしたときの進捗と結果の見せ方", anchor: "#mock",
+    why: "ツリーへのドロップはダイアログを経ずに始まる。エラーの見せ方は#0012（エラーのポップアップ）とそろえる。",
+    options: [
+      { v: "toast", label: "右下のトーストに進捗と結果を出す。失敗は閉じるまで残す", imp: "作業を止めずに済む", def: true },
+      { v: "dialog", label: "ダイアログを開いて進捗を出す", imp: "1件ごとの結果が見やすいが、毎回ダイアログが開く" } ] },
+  { id: "D12", group: "C", title: "アップロードの後の表示", anchor: "#mock",
+    why: "展開中のディレクトリは、既存のdir_changedの通知でツリーが自動で更新される。",
+    options: [
+      { v: "reveal", label: "アップロード先が折りたたまれていれば展開し、加わったファイルを少しの間強調する", imp: "どこに入ったかが分かる", def: true },
+      { v: "open", label: "加えて、アップロードしたファイルをウィンドウで開く", imp: "すぐ中身を確かめられるが、ウィンドウが増える" } ] },
+  { id: "D13", group: "C", title: "ドラッグ＆ドロップを使わずにファイルを加える手段", anchor: "#mock",
+    why: "要件はドロップだけだが、ドラッグしにくい環境（タッチ操作の端末など）もある。",
+    options: [
+      { v: "picker", label: "ダイアログに「ファイルを選ぶ」ボタンを置く。ヘッダには置かない", imp: "ダイアログを開いた後なら、ドロップなしでも加えられる", def: true },
+      { v: "header", label: "加えて、ヘッダにアップロードボタンを置き、ダイアログを開けるようにする", imp: "ドロップなしで最初から使える" },
+      { v: "none", label: "どちらも置かない（要件のとおり）", imp: "ドロップだけで操作する" } ] }
+];
+</script>
+
+<script>
+{
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var LIMIT = 100 * 1024 * 1024;
+  var FOLDER = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3.5h5l1.5 1.5H15v8.5H1z" fill="#f2c94c" stroke="#c99a1e"/></svg>';
+  var FILE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h7l3 3v10H3z" fill="#fff" stroke="#8a96a0"/><path d="M10 1.5v3h3" fill="none" stroke="#8a96a0"/></svg>';
+  var SHORT = {
+    D2: { t: "同名のファイル", ask: "ダイアログで確認", rename: "常に別名", overwrite: "常に上書き" },
+    D3: { t: "ファイルの上", parent: "同じディレクトリ", top: "トップ" },
+    D4: { t: "ダイアログの初期値", last: "前回の場所", top: "トップ", window: "ウィンドウのディレクトリ" },
+    D5: { t: "フォルダ", skip: "除く", recursive: "中身も送る" }
+  };
+  var DESK = [
+    { id: "notes", name: "notes.md", size: 4300 },
+    { id: "main", name: "main.go", size: 12800 },
+    { id: "report", name: "report.pdf", size: 2100000 },
+    { id: "data", name: "data.csv", size: 840000 },
+    { id: "iso", name: "ubuntu.iso", size: 2300000000 },
+    { id: "photos", name: "photos", folder: true, kids: [{ name: "cat-01.jpg", size: 1200000 }, { name: "cat-02.jpg", size: 980000 }] }
+  ];
+  function freshFS() {
+    return { name: "", dir: true, open: true, kids: [
+      { name: "docs", dir: true, open: true, kids: [{ name: "guide.md" }, { name: "notes.md" }] },
+      { name: "results", dir: true, open: true, kids: [
+        { name: "raw", dir: true, open: false, kids: [{ name: "run-01.log" }] }, { name: "metrics.csv" }, { name: "plot.png" }] },
+      { name: "src", dir: true, open: false, kids: [{ name: "main.go" }, { name: "server.go" }] },
+      { name: "README.md" }, { name: "go.mod" }] };
+  }
+  var FS = freshFS(), sel = {}, lastDest = "", fresh = {}, dlg = null, toastTimer = null;
+  var drag = { on: false, key: "", hover: "", timer: null };
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function fmt(n) {
+    if (n == null) return "";
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
+    return (n / 1073741824).toFixed(1) + " GB";
+  }
+  function opt(id) {
+    var r = window.WA_KIT && WA_KIT.get("decisions", id);
+    if (r && r.choice) return r.choice;
+    var d = WA_DECISIONS.filter(function (x) { return x.id === id; })[0];
+    var o = d && d.options.filter(function (x) { return x.def; })[0];
+    return o ? o.v : "";
+  }
+
+  /* ---- 疑似のファイルシステム ---- */
+  function join(dir, name) { return dir ? dir + "/" + name : name; }
+  function parentOf(p) { var i = p.lastIndexOf("/"); return i < 0 ? "" : p.slice(0, i); }
+  function node(path) {
+    if (!path) return FS;
+    var n = FS, parts = path.split("/");
+    for (var i = 0; i < parts.length && n; i++) n = (n.kids || []).filter(function (k) { return k.name === parts[i]; })[0];
+    return n || null;
+  }
+  function exists(dir, name) { return !!node(join(dir, name)); }
+  function sortKids(n) { n.kids.sort(function (a, b) { if (!!a.dir !== !!b.dir) return a.dir ? -1 : 1; return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; }); }
+  function addFile(dir, rel) {
+    var parts = rel.split("/"), d = node(dir);
+    for (var i = 0; i < parts.length - 1; i++) {
+      var c = d.kids.filter(function (k) { return k.name === parts[i] && k.dir; })[0];
+      if (!c) { c = { name: parts[i], dir: true, open: true, kids: [] }; d.kids.push(c); sortKids(d); }
+      d = c;
+    }
+    var nm = parts[parts.length - 1];
+    if (!d.kids.filter(function (k) { return k.name === nm; })[0]) { d.kids.push({ name: nm }); sortKids(d); }
+  }
+  function uniqueName(dir, name, taken) {
+    if (!exists(dir, name) && !taken[name]) return name;
+    var slash = name.lastIndexOf("/"), dot = name.lastIndexOf(".");
+    var cut = dot > slash + 1 ? dot : name.length, base = name.slice(0, cut), ext = name.slice(cut);
+    for (var i = 1; ; i++) { var c = base + " (" + i + ")" + ext; if (!exists(dir, c) && !taken[c]) return c; }
+  }
+  function label(path) { return path ? "/" + path + "/" : "/（トップ）"; }
+  function reveal(path) {
+    var n = FS; n.open = true;
+    if (!path) return;
+    path.split("/").forEach(function (p) { n = (n.kids || []).filter(function (k) { return k.name === p; })[0] || n; n.open = true; });
+  }
+
+  /* ---- 描画 ---- */
+  function rows(n, path, depth, dirsOnly, selPath) {
+    return n.kids.filter(function (k) { return !dirsOnly || k.dir; }).map(function (k) {
+      var p = join(path, k.name), open = dirsOnly || k.open;
+      var cls = "mk-row" + (fresh[p] ? " mk-new" : "") + (dirsOnly && p === selPath ? " sel" : "");
+      var tw = k.dir ? (open ? "▾" : "▸") : "";
+      var r = '<div class="' + cls + '" data-path="' + esc(p) + '" data-dir="' + (k.dir ? 1 : 0) + '" style="padding-left:' + (4 + depth * 13) + 'px"><span class="tw">' + tw + "</span>" + (k.dir ? FOLDER : FILE) + '<span class="nm">' + esc(k.name) + "</span></div>";
+      var sub = k.dir && open && k.kids.length ? "<ul>" + rows(k, p, depth + 1, dirsOnly, selPath) + "</ul>" : "";
+      return '<li data-li="' + esc(p) + '">' + r + sub + "</li>";
+    }).join("");
+  }
+  function renderTree() { $("#mk-tree").innerHTML = "<ul>" + rows(FS, "", 0, false, null) + "</ul>"; }
+  function renderDesk() {
+    $("#mk-desk").innerHTML = DESK.map(function (d) {
+      return '<button type="button" class="chip" draggable="true" data-id="' + d.id + '" aria-pressed="' + (sel[d.id] ? "true" : "false") + '">' + (d.folder ? FOLDER : FILE) + esc(d.name) + " <small>" + (d.folder ? "フォルダ" : fmt(d.size)) + "</small></button>";
+    }).join("");
+  }
+  function paintSel() {
+    Array.prototype.forEach.call(document.querySelectorAll("#mk-desk .chip"), function (c) { c.setAttribute("aria-pressed", sel[c.dataset.id] ? "true" : "false"); });
+  }
+  function renderSet() {
+    var h = ["D2", "D3", "D4", "D5"].map(function (id) {
+      var r = window.WA_KIT && WA_KIT.get("decisions", id), un = !(r && r.choice);
+      return '<a href="#card-' + id + '">' + id + " " + SHORT[id].t + "：<b>" + SHORT[id][opt(id)] + "</b>" + (un ? "（勧め・未回答）" : "") + "</a>";
+    });
+    $("#mk-set").innerHTML = '<span class="wa-small">いまの設定</span>' + h.join("") + '<span class="wa-small">ほかはC（既定）のとおり</span>';
+    $("#mk-hbtn").hidden = opt("D13") !== "header";
+  }
+  function log(t) {
+    var ul = $("#mk-log"), li = document.createElement("li");
+    if (ul.dataset.used !== "1") { ul.innerHTML = ""; ul.dataset.used = "1"; }
+    li.textContent = t; ul.insertBefore(li, ul.firstChild);
+    while (ul.children.length > 6) ul.removeChild(ul.lastChild);
+  }
+  function toast(html, kind, sticky) {
+    var t = $("#mk-toast");
+    clearTimeout(toastTimer);
+    t.className = kind === "err" ? "err" : "";
+    t.innerHTML = (sticky ? '<button type="button" data-close aria-label="閉じる">✕</button>' : "") + html;
+    t.hidden = false;
+    if (!sticky && kind !== "busy") toastTimer = setTimeout(function () { t.hidden = true; }, 2800);
+  }
+  function flash(paths) {
+    paths.forEach(function (p) { fresh[p] = true; });
+    renderTree(); if (dlg) renderDialog();
+    setTimeout(function () { paths.forEach(function (p) { delete fresh[p]; }); renderTree(); }, 2600);
+  }
+
+  /* ---- ドロップされたものを読む ---- */
+  function cloneItem(d) { return { name: d.name, size: d.size, folder: !!d.folder, kids: d.kids || null }; }
+  function picked() { return DESK.filter(function (d) { return sel[d.id]; }).map(cloneItem); }
+  function readDrop(e) {
+    var dt = e.dataTransfer, m = "";
+    try { m = dt.getData("application/x-catmock"); } catch (x) { m = ""; }
+    if (m) { var ids = JSON.parse(m); return DESK.filter(function (d) { return ids.indexOf(d.id) >= 0; }).map(cloneItem); }
+    var out = [], items = dt.items ? Array.prototype.slice.call(dt.items) : [];
+    if (items.length) items.forEach(function (it) {
+      if (it.kind !== "file") return;
+      var en = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null, f = it.getAsFile();
+      if (en && en.isDirectory) out.push({ name: en.name, folder: true, kids: null });
+      else if (f) out.push({ name: f.name, size: f.size });
+    });
+    else Array.prototype.forEach.call(dt.files || [], function (f) { out.push({ name: f.name, size: f.size }); });
+    return out;
+  }
+  function expandFolders(items) {
+    var out = [], skipped = [];
+    items.forEach(function (it) {
+      if (!it.folder) { out.push(it); return; }
+      if (opt("D5") === "recursive") {
+        if (it.kids) it.kids.forEach(function (k) { out.push({ name: it.name + "/" + k.name, size: k.size }); });
+        else out.push({ name: it.name + "/（フォルダの中身）", size: 0 });
+      } else skipped.push(it.name);
+    });
+    if (skipped.length) {
+      log("フォルダ「" + skipped.join("」「") + "」は対象外のため除いた（D5）");
+      toast("フォルダ「" + esc(skipped.join("」「")) + "」は対象外のため除いた", "info");
+    }
+    return out;
+  }
+
+  /* ---- ドロップした場所の判定 ---- */
+  function winAt(x, y) {
+    var els = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [];
+    for (var i = 0; i < els.length; i++) { var w = els[i].closest && els[i].closest(".mk-win"); if (w) return w.dataset.file; }
+    return null;
+  }
+  function treeZone(row) {
+    if (row && row.dataset.dir === "1") return { kind: "tree", dest: row.dataset.path, via: "dir", path: row.dataset.path };
+    if (row) return { kind: "tree", dest: opt("D3") === "parent" ? parentOf(row.dataset.path) : "", via: "file", path: row.dataset.path };
+    return { kind: "tree", dest: "", via: "blank" };
+  }
+  function zoneOf(e) {
+    var t = e.target;
+    if (dlg) {
+      if (dlg.state === "busy") return null;
+      if (opt("D7") === "inside" && !t.closest(".mk-dlg")) return null;
+      return { kind: "dialog" };
+    }
+    if (t.closest("#mk-side")) return treeZone(t.closest("#mk-tree .mk-row"));
+    if (t.closest("#mk-main")) return { kind: "main", win: winAt(e.clientX, e.clientY) };
+    return null;
+  }
+  function kindOf(e) {
+    var ts = e.dataTransfer && e.dataTransfer.types ? Array.prototype.slice.call(e.dataTransfer.types) : [];
+    if (ts.indexOf("application/x-catmock") >= 0) return "mock";
+    if (ts.indexOf("Files") >= 0) return "files";
+    return null;
+  }
+
+  /* ---- ドラッグ中の表示 ---- */
+  function clearMarks() {
+    Array.prototype.forEach.call(document.querySelectorAll("#mk-tree li.hl"), function (li) { li.classList.remove("hl"); });
+    Array.prototype.forEach.call(document.querySelectorAll("#mk-tree .hl-src"), function (r) { r.classList.remove("hl-src"); });
+    $("#mk-tree").classList.remove("hl-top");
+    $("#mk-tip").hidden = true;
+    $("#mk-ov").classList.remove("on");
+    $("#mk-ov").textContent = "ここにドロップすると、アップロードダイアログが開く";
+    var dz = $(".mk-dz"); if (dz) dz.classList.remove("on");
+  }
+  function showZone(z) {
+    var key = z ? z.kind + "|" + (z.dest || "") + "|" + (z.via || "") + "|" + (z.path || "") + "|" + (z.win || "") : "";
+    if (key === drag.key) return;
+    drag.key = key; clearMarks();
+    if (!z) return;
+    if (z.kind === "tree") {
+      if (z.dest) { var li = document.querySelector('#mk-tree li[data-li="' + CSS.escape(z.dest) + '"]'); if (li) li.classList.add("hl"); }
+      else $("#mk-tree").classList.add("hl-top");
+      if (z.via === "file") { var r = document.querySelector('#mk-tree .mk-row[data-path="' + CSS.escape(z.path) + '"]'); if (r) r.classList.add("hl-src"); }
+      var tip = $("#mk-tip");
+      tip.textContent = label(z.dest) + "にアップロード" + (z.via === "file" ? (opt("D3") === "top" ? "（ファイルの上はトップ）" : "（このファイルと同じディレクトリ）") : "");
+      tip.hidden = false;
+    } else if (z.kind === "main") {
+      $("#mk-ov").classList.add("on");
+      $("#mk-ov").textContent = "ここにドロップすると、アップロードダイアログが開く" + (opt("D4") === "window" && z.win ? "（初期のアップロード先：" + label(parentOf(z.win)) + "）" : "");
+    } else if (z.kind === "dialog") {
+      var dz2 = $(".mk-dz"); if (dz2) dz2.classList.add("on");
+    }
+  }
+  function spring(z) {
+    var p = z && z.kind === "tree" && z.via === "dir" ? z.path : "";
+    if (p === drag.hover) return;
+    clearTimeout(drag.timer); drag.hover = p;
+    var n = p && node(p);
+    if (!n || n.open || opt("D6") !== "spring") return;
+    drag.timer = setTimeout(function () { n.open = true; renderTree(); drag.key = ""; log("ドラッグ中に" + label(p) + "の上で止めたので展開した（D6）"); }, 800);
+  }
+  function startDrag() {
+    if (drag.on) return;
+    drag.on = true;
+    if (!dlg) $("#mk-main").classList.add("dragging");
+  }
+  function endDrag() {
+    drag.on = false; drag.key = ""; drag.hover = ""; clearTimeout(drag.timer);
+    $("#mk-main").classList.remove("dragging"); clearMarks();
+  }
+
+  /* ---- ドロップしたときの動き ---- */
+  function initialDest(win) {
+    var v = opt("D4");
+    if (v === "window") return win ? parentOf(win) : "";
+    if (v === "last") return node(lastDest) ? lastDest : "";
+    return "";
+  }
+  function drop(z, raw) {
+    var items = expandFolders(raw);
+    if (!items.length) { if (!raw.length) log("アップロードするファイルが選ばれていない"); return; }
+    var n = items.length;
+    if (z.kind === "dialog") { addToDialog(items); return; }
+    if (z.kind === "main") {
+      var dest = initialDest(z.win);
+      openDialog(items, dest, "");
+      log("右側の領域に" + n + "件をドロップした → ダイアログを開いた（アップロード先の初期値：" + label(dest) + "、D4）");
+      return;
+    }
+    var where = z.via === "dir" ? label(z.dest) + "の上" : z.via === "file" ? z.path + "の上" : "ツリーの空白";
+    var conflicts = items.filter(function (it) { return exists(z.dest, it.name); });
+    if (conflicts.length && opt("D2") === "ask") {
+      openDialog(items, z.dest, "同名のファイルが" + conflicts.length + "件あるため、アップロードの前に確認する");
+      log(where + "に" + n + "件をドロップした → " + label(z.dest) + "に同名があるのでダイアログで確認（D2）");
+      return;
+    }
+    log(where + "に" + n + "件をドロップした → " + label(z.dest) + "にすぐアップロード");
+    if (opt("D11") === "dialog") { openDialog(items, z.dest, "ツリーにドロップしたファイル"); start(); return; }
+    direct(items, z.dest);
+  }
+
+  /* ---- アップロードの再現 ---- */
+  function prep(it) { it.status = "wait"; it.pct = 0; it.saved = ""; it.err = ""; return it; }
+  function resolve(items, dest) {
+    var seen = {};
+    items.forEach(function (it) {
+      var c = exists(dest, it.name) || seen[it.name];
+      seen[it.name] = true; it.conflict = !!c;
+      if (!c) it.action = "new";
+      else if (opt("D2") === "ask") it.action = it.choice || "rename";
+      else it.action = opt("D2");
+    });
+  }
+  function run(list, dest, ctl, step, done) {
+    var i = 0, taken = {};
+    function next() {
+      if (ctl.abort) { list.forEach(function (it) { if (it.status === "wait" || it.status === "busy") { it.status = "abort"; it.pct = 0; } }); step(); done(); return; }
+      if (i >= list.length) { done(); return; }
+      var it = list[i];
+      if (it.action === "skip") { it.status = "skip"; i++; step(); next(); return; }
+      if (opt("D10") === "limit" && it.size > LIMIT) { it.status = "fail"; it.err = "サイズの上限（100MB）を超過（413）"; i++; step(); setTimeout(next, 200); return; }
+      it.status = "busy"; it.pct = 0; step();
+      var dur = Math.max(450, Math.min(1500, (it.size || 0) / 12000)), t0 = performance.now();
+      (function tick() {
+        if (ctl.abort) { next(); return; }
+        it.pct = Math.min(1, (performance.now() - t0) / dur); step();
+        if (it.pct < 1) { setTimeout(tick, 60); return; }
+        var name = it.name;
+        if (it.action !== "overwrite" && (exists(dest, name) || taken[name])) name = uniqueName(dest, name, taken);
+        taken[name] = true; addFile(dest, name);
+        it.saved = name; it.status = "ok"; i++; step(); next();
+      })();
+    }
+    next();
+  }
+  function result(list) {
+    var c = { ok: 0, fail: 0, skip: 0, abort: 0 };
+    list.forEach(function (it) { if (c[it.status] != null) c[it.status]++; });
+    return c;
+  }
+  function after(list, dest) {
+    var ok = list.filter(function (it) { return it.status === "ok"; });
+    if (!ok.length) return;
+    lastDest = dest;
+    if (opt("D12") === "reveal" || opt("D12") === "open") reveal(dest);
+    ok.forEach(function (it) { var p = join(dest, it.saved); reveal(parentOf(p)); });
+    flash(ok.map(function (it) { return join(dest, it.saved); }));
+    if (opt("D12") === "open") openWin(join(dest, ok[0].saved));
+  }
+  function summary(c) {
+    var s = [];
+    if (c.ok) s.push(c.ok + "件成功"); if (c.fail) s.push(c.fail + "件失敗"); if (c.skip) s.push(c.skip + "件スキップ"); if (c.abort) s.push(c.abort + "件中止");
+    return s.join("、");
+  }
+  function direct(items, dest) {
+    items.forEach(prep); resolve(items, dest);
+    var n = items.length, ctl = {};
+    var renamed = items.filter(function (it) { return it.conflict && it.action === "rename"; }).length;
+    var over = items.filter(function (it) { return it.conflict && it.action === "overwrite"; }).length;
+    run(items, dest, ctl, function () {
+      var d = items.filter(function (it) { return it.status !== "wait" && it.status !== "busy"; }).length;
+      var cur = items.filter(function (it) { return it.status === "busy"; })[0], pct = (d + (cur ? cur.pct : 0)) / n;
+      toast(esc(label(dest)) + "に" + n + "件をアップロード中 " + d + "/" + n + '<div class="bar"><i style="width:' + Math.round(pct * 100) + '%"></i></div>', "busy");
+    }, function () {
+      var c = result(items);
+      after(items, dest);
+      var extra = (renamed ? "、" + renamed + "件は別名で保存" : "") + (over ? "、" + over + "件は上書き" : "");
+      if (c.fail) {
+        var bad = items.filter(function (it) { return it.status === "fail"; }).map(function (it) { return esc(it.name) + "：" + esc(it.err); }).join("<br>");
+        toast(esc(label(dest)) + "へのアップロード：" + summary(c) + extra + "<br>" + bad, "err", true);
+      } else toast(esc(label(dest)) + "に" + c.ok + "件をアップロードした" + extra, "ok");
+      log(label(dest) + "へのアップロードが終わった：" + summary(c) + extra);
+    });
+  }
+
+  /* ---- ダイアログ ---- */
+  function openDialog(items, dest, reason) {
+    dlg = { items: [], dest: dest, reason: reason, state: "edit", ctl: null, hidden: false };
+    endDrag();
+    addToDialog(items, true);
+  }
+  function addToDialog(items, quiet) {
+    var msgs = [];
+    items.forEach(function (it) {
+      prep(it);
+      var j = -1;
+      dlg.items.forEach(function (x, k) { if (x.name === it.name && j < 0) j = k; });
+      if (j >= 0 && dlg.items[j].size === it.size) { msgs.push(it.name + "は一覧にあるため加えない"); return; }
+      if (j >= 0 && opt("D8") === "replace") { dlg.items[j] = it; msgs.push(it.name + "を後から加えた方で置き換えた（D8）"); return; }
+      dlg.items.push(it);
+    });
+    if (!quiet) log("ダイアログの一覧に" + items.length + "件をドロップした" + (msgs.length ? "：" + msgs.join("、") : ""));
+    else if (msgs.length) log(msgs.join("、"));
+    renderDialog();
+  }
+  function closeDialog() { dlg = null; $("#mk-dlg-host").innerHTML = ""; renderScn(); }
+  function renderDialog() {
+    var host = $("#mk-dlg-host");
+    if (!dlg || dlg.hidden) { host.innerHTML = ""; renderScn(); return; }
+    var edit = dlg.state === "edit";
+    if (edit) resolve(dlg.items, dlg.dest);
+    var list = dlg.items.map(function (it, i) {
+      var note = "", cls = "";
+      if (it.status === "ok") { cls = "ok"; note = "アップロードした" + (it.saved !== it.name ? "（" + esc(it.saved) + "として保存）" : it.action === "overwrite" ? "（上書き）" : ""); }
+      else if (it.status === "fail") { cls = "bad"; note = esc(it.err); }
+      else if (it.status === "skip") note = "スキップした";
+      else if (it.status === "abort") { cls = "warn"; note = "中止した"; }
+      else if (it.conflict) {
+        cls = "warn";
+        if (opt("D2") === "ask") {
+          note = "同名のファイルがある：<select data-i=\"" + i + "\" aria-label=\"" + esc(it.name) + "の扱い\"" + (edit ? "" : " disabled") + ">" +
+            [["rename", "別名で保存"], ["overwrite", "上書き"], ["skip", "スキップ"]].map(function (o) { return '<option value="' + o[0] + '"' + (it.action === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select>";
+        } else note = it.action === "overwrite" ? "同名のファイルを上書きする（D2）" : "同名のファイルがあるので別名で保存する（D2）";
+      } else if (opt("D10") === "limit" && it.size > LIMIT) { cls = "bad"; note = "サイズの上限（100MB）を超えている"; }
+      var pb = it.status === "busy" || (it.status === "ok" && !edit) ? '<div class="pb"><i style="width:' + Math.round((it.status === "ok" ? 1 : it.pct) * 100) + '%"></i></div>' : "";
+      return '<li><span class="nm" title="' + esc(it.name) + '">' + esc(it.name) + '</span><span class="sz">' + fmt(it.size) + "</span>" +
+        (edit ? '<button type="button" class="x" data-rm="' + i + '" aria-label="' + esc(it.name) + 'を一覧から外す">✕</button>' : "<span></span>") +
+        (note ? '<div class="note ' + cls + '">' + note + "</div>" : "") + pb + "</li>";
+    }).join("");
+    var nconf = dlg.items.filter(function (it) { return it.conflict && it.status === "wait"; }).length;
+    var bulk = edit && opt("D2") === "ask" && nconf >= 2 ? '<div class="mk-bulk">同名の' + nconf + '件をまとめて：<select data-bulk aria-label="同名のファイルをまとめて選ぶ"><option value="">選ぶ</option><option value="rename">別名で保存</option><option value="overwrite">上書き</option><option value="skip">スキップ</option></select></div>' : "";
+    var count = dlg.items.filter(function (it) { return it.action !== "skip"; }).length;
+    var c = result(dlg.items), sum = dlg.state === "edit" ? "" : dlg.state === "busy" ? "アップロード中…" : summary(c);
+    var foot = dlg.state === "edit"
+      ? '<button type="button" data-act="cancel">キャンセル</button><button type="button" class="go" data-act="go"' + (count ? "" : " disabled") + ">アップロード（" + count + "件）</button>"
+      : dlg.state === "busy" ? '<button type="button" data-act="stop">' + (opt("D9") === "abort" ? "中止" : "閉じる（転送は続ける）") + "</button>"
+      : '<button type="button" class="go" data-act="close">閉じる</button>';
+    host.innerHTML = '<div class="mk-modal"><div class="mk-dlg" role="dialog" aria-label="ファイルをアップロード">' +
+      '<div class="mk-dh"><b>ファイルをアップロード</b>' + (dlg.reason ? "<small>" + esc(dlg.reason) + "</small>" : "") + "</div>" +
+      '<div class="mk-db"><div><div class="mk-cap">アップロードするファイル（' + dlg.items.length + "件）</div>" + bulk +
+      '<ul class="mk-list">' + (list || '<li class="mk-empty">ファイルがない</li>') + "</ul>" +
+      '<div class="mk-dz"><span>ここにファイルをドロップすると一覧に加わる</span>' + (opt("D13") !== "none" && edit ? '<button type="button" data-act="pick">ファイルを選ぶ</button>' : "") + "</div></div>" +
+      '<div><div class="mk-cap">アップロード先</div><div class="mk-path' + (dlg.dest ? " nt" : "") + '">' + esc(label(dlg.dest)) + "</div>" +
+      '<ul class="mk-dtree"><li data-li=""><div class="mk-row' + (dlg.dest === "" ? " sel" : "") + '" data-path="" data-dir="1"><span class="tw">▾</span>' + FOLDER + '<span class="nm">/（トップ）</span></div><ul>' + rows(FS, "", 1, true, dlg.dest) + "</ul></li></ul></div></div>" +
+      '<div class="mk-df"><span class="sum">' + sum + "</span>" + foot + "</div></div></div>" +
+      '<input type="file" id="mk-file" multiple hidden>';
+    renderScn();
+  }
+  function start() {
+    if (!dlg || !dlg.items.length) return;
+    resolve(dlg.items, dlg.dest);
+    dlg.state = "busy"; dlg.ctl = {};
+    var d = dlg, dest = dlg.dest;
+    log(label(dest) + "へ" + d.items.length + "件のアップロードを始めた");
+    run(d.items, dest, d.ctl, function () { if (dlg === d) renderDialog(); else bgToast(d); }, function () {
+      var c = result(d.items);
+      after(d.items, dest);
+      log(label(dest) + "へのアップロードが終わった：" + summary(c));
+      if (dlg !== d) { if (c.fail) toast(esc(label(dest)) + "へのアップロード：" + summary(c), "err", true); else toast(esc(label(dest)) + "に" + c.ok + "件をアップロードした", "ok"); return; }
+      if (!c.fail && !c.abort) { d.state = "done"; renderDialog(); setTimeout(function () { if (dlg === d) closeDialog(); }, 700); toast(esc(label(dest)) + "に" + c.ok + "件をアップロードした", "ok"); }
+      else { d.state = "done"; renderDialog(); }
+    });
+    renderDialog();
+  }
+  function bgToast(d) {
+    var n = d.items.length, k = d.items.filter(function (it) { return it.status !== "wait" && it.status !== "busy"; }).length;
+    toast(esc(label(d.dest)) + "に" + n + "件をアップロード中 " + k + "/" + n + '<div class="bar"><i style="width:' + Math.round(k / n * 100) + '%"></i></div>', "busy");
+  }
+  function openWin(path) {
+    var w = document.createElement("div");
+    w.className = "mk-win"; w.dataset.file = path;
+    w.style.cssText = "left:12%;top:12%;width:50%;height:46%;z-index:5";
+    w.innerHTML = '<div class="mk-tb"><span>' + esc(path) + '</span><button type="button" aria-label="閉じる">✕</button></div><div class="mk-ct">（アップロードしたファイルのプレビュー）</div>';
+    $("#mk-main").insertBefore(w, $("#mk-ov"));
+    log(path + "をウィンドウで開いた（D12）");
+  }
+
+  /* ---- 試す操作のボタン ---- */
+  function renderScn() {
+    var b = $("#mk-z-dlg"); if (b) b.disabled = !dlg || dlg.state !== "edit";
+  }
+  function zoneFor(code) {
+    if (code === "blank") return treeZone(null);
+    if (code === "main") return { kind: "main", win: null };
+    if (code.indexOf("win:") === 0) return { kind: "main", win: code.slice(4) };
+    if (code.indexOf("dir:") === 0) return { kind: "tree", dest: code.slice(4), via: "dir", path: code.slice(4) };
+    if (code.indexOf("file:") === 0) { var p = code.slice(5); return { kind: "tree", dest: opt("D3") === "parent" ? parentOf(p) : "", via: "file", path: p }; }
+    return null;
+  }
+  function scenario(code) {
+    var items = picked();
+    if (!items.length) { log("先に、上の帯でファイルを選ぶ"); return; }
+    var z;
+    if (dlg) {
+      if (dlg.state !== "edit") return;
+      if (code !== "dialog" && opt("D7") === "inside") { log("ダイアログの枠の外にドロップしたので何も起きない（D7）"); return; }
+      z = { kind: "dialog" };
+    } else if (code === "dialog") return;
+    else z = zoneFor(code);
+    if (z) drop(z, items);
+  }
+  var pvTimer = null;
+  function preview(code) {
+    if (dlg) { log("ダイアログを閉じてから試す"); return; }
+    var z = zoneFor(code);
+    if (code.indexOf("dir:") === 0) { var n = node(z.path); if (n && !n.open) { n.open = true; renderTree(); } }
+    clearTimeout(pvTimer); endDrag(); startDrag(); showZone(z);
+    $("#mk").scrollIntoView({ block: "nearest" });
+    pvTimer = setTimeout(endDrag, 2500);
+  }
+
+  /* ---- イベント ---- */
+  function bind() {
+    var mk = $("#mk"), desk = $("#mk-desk");
+    desk.addEventListener("click", function (e) {
+      var c = e.target.closest(".chip"); if (!c) return;
+      sel[c.dataset.id] = !sel[c.dataset.id]; if (!sel[c.dataset.id]) delete sel[c.dataset.id];
+      paintSel();
+    });
+    desk.addEventListener("dragstart", function (e) {
+      var c = e.target.closest(".chip"); if (!c) return;
+      if (!sel[c.dataset.id]) { sel = {}; sel[c.dataset.id] = true; }
+      e.dataTransfer.setData("application/x-catmock", JSON.stringify(Object.keys(sel)));
+      e.dataTransfer.effectAllowed = "copy";
+      paintSel();
+    });
+    desk.addEventListener("dragend", endDrag);
+    mk.addEventListener("dragover", function (e) {
+      if (!kindOf(e)) return;
+      e.preventDefault(); startDrag();
+      var z = zoneOf(e); showZone(z); spring(z);
+      e.dataTransfer.dropEffect = z ? "copy" : "none";
+    });
+    mk.addEventListener("drop", function (e) {
+      if (!kindOf(e)) return;
+      e.preventDefault();
+      var z = zoneOf(e), items = readDrop(e);
+      endDrag();
+      if (z) drop(z, items); else if (dlg) log(dlg.state === "busy" ? "アップロード中は加えられない" : "ダイアログの枠の外にドロップしたので何も起きない（D7）");
+    });
+    document.addEventListener("dragover", function (e) {
+      if (mk.contains(e.target) || !kindOf(e)) return;
+      if (drag.on) endDrag();
+      e.preventDefault(); e.dataTransfer.dropEffect = "none";
+    });
+    document.addEventListener("drop", function (e) { if (!mk.contains(e.target) && kindOf(e)) e.preventDefault(); });
+
+    $("#mk-tree").addEventListener("click", function (e) {
+      var r = e.target.closest(".mk-row"); if (!r) return;
+      var n = node(r.dataset.path);
+      if (n && n.dir) { n.open = !n.open; renderTree(); } else log(r.dataset.path + "を押した（モックアップではプレビューを省略）");
+    });
+    $("#mk-main").addEventListener("click", function (e) {
+      var b = e.target.closest(".mk-tb button"); if (b) b.closest(".mk-win").remove();
+    });
+    $("#mk-toast").addEventListener("click", function (e) { if (e.target.closest("[data-close]")) $("#mk-toast").hidden = true; });
+    $("#mk-hbtn").addEventListener("click", function () { openDialog([], initialDest(null), ""); log("ヘッダのアップロードボタンでダイアログを開いた（D13）"); });
+
+    var host = $("#mk-dlg-host");
+    host.addEventListener("click", function (e) {
+      if (!dlg) return;
+      var a = e.target.closest("[data-act]"), rm = e.target.closest("[data-rm]"), row = e.target.closest(".mk-dtree .mk-row");
+      if (rm && dlg.state === "edit") { var it = dlg.items.splice(+rm.dataset.rm, 1)[0]; log(it.name + "を一覧から外した"); renderDialog(); return; }
+      if (row && dlg.state === "edit") { dlg.dest = row.dataset.path; renderDialog(); return; }
+      if (!a) return;
+      var act = a.dataset.act;
+      if (act === "cancel") { log("キャンセルした（何もアップロードしていない）"); closeDialog(); }
+      else if (act === "go") start();
+      else if (act === "close") closeDialog();
+      else if (act === "pick") $("#mk-file").click();
+      else if (act === "stop") {
+        if (opt("D9") === "abort") { dlg.ctl.abort = true; log("中止を押した：残りの転送を止める（D9）"); }
+        else { var d = dlg; dlg = null; $("#mk-dlg-host").innerHTML = ""; renderScn(); bgToast(d); log("ダイアログを閉じた：転送は続ける（D9）"); }
+      }
+    });
+    host.addEventListener("change", function (e) {
+      if (e.target.matches("select[data-i]") && dlg) { dlg.items[+e.target.dataset.i].choice = e.target.value; renderDialog(); }
+      if (e.target.matches("select[data-bulk]") && dlg && e.target.value) {
+        var v = e.target.value;
+        dlg.items.forEach(function (it) { if (it.conflict) it.choice = v; });
+        log("同名のファイルをまとめて「" + e.target.selectedOptions[0].textContent + "」にした");
+        renderDialog();
+      }
+      if (e.target.id === "mk-file" && dlg) {
+        var fs = Array.prototype.map.call(e.target.files || [], function (f) { return { name: f.name, size: f.size }; });
+        if (fs.length) addToDialog(fs);
+      }
+    });
+
+    $("#mk-pv").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-pv]"); if (b) preview(b.dataset.pv);
+    });
+    $("#mk-scn").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      if (b.id === "mk-reset") {
+        FS = freshFS(); lastDest = ""; fresh = {}; sel = {}; closeDialog(); $("#mk-toast").hidden = true;
+        Array.prototype.forEach.call(document.querySelectorAll("#mk-main .mk-win"), function (w) { if (!/^(README\.md|results\/plot\.png)$/.test(w.dataset.file)) w.remove(); });
+        renderTree(); renderDesk();
+        $("#mk-log").innerHTML = "<li>最初の状態に戻した。</li>"; $("#mk-log").dataset.used = "";
+        return;
+      }
+      if (b.dataset.z) scenario(b.dataset.z);
+    });
+  }
+
+  function boot() {
+    renderTree(); renderDesk(); renderSet(); renderScn(); bind();
+    if (window.WA_KIT) WA_KIT.onChange(function () { renderSet(); if (dlg && dlg.state === "edit") renderDialog(); });
+  }
+  if (document.readyState === "complete") boot(); else window.addEventListener("load", boot);
+}
+</script>
+<!-- wa:begin answers.js (work-artifacts kit。直すときはキットを直し、kit_apply.py で写す) -->
+<script id="wa-answers-js">
+/* work-artifacts kit: answers.js
+   決めることの表（P1）、判断カード（P2）、回答の保存と返却（P3）、進み具合（P9）。
+   ページの側に書くもの（この部品より前の <script>）:
+     window.WA_CONFIG = {page, source, key, task?, url?, blank_means?, round?, groups?, bar?, db?}
+     window.WA_DECISIONS = [{id, group, title, why, options:[{v, label, imp, def}], rec?, blank?, due?, depends?, slides?, anchor?, retired?}]
+   置き場所: [data-wa="table"]（P1）、[data-wa="cards"]（P2）、[data-wa="panel"]（P3・P9。無ければ main の末尾に足す）。
+   保存: 共有ストア（artifact の db capability。宣言されていれば）、localStorage（"wa:" + key）、JSON のコピーの三重。
+   使い方の詳細は references/components.md。直すときはキットを直し、scripts/kit_apply.py で各ページに写す。 */
+(function () {
+  "use strict";
+  var cfg = window.WA_CONFIG || {};
+  var DEC = (window.WA_DECISIONS || []).filter(function (d) { return d && d.id; });
+  var KEY = "wa:" + (cfg.key || location.pathname);
+  var BLANK = cfg.blank_means || "未回答は勧めのとおり";
+  var GROUPS = Object.assign({
+    A: "返事がないと進まないもの",
+    B: "見え方が変わるもの",
+    C: "既定で決着するもの（異論がなければ返事は不要）"
+  }, cfg.groups || {});
+  var SAFE_ID = /^[A-Za-z0-9_.~:@+-]{1,120}$/;
+
+  /* ---------------- 保存（rec: "collection/id" -> 記録） ---------------- */
+  var rec = {}, canLocal = true, savedAt = "", db = null, dbState = "off";
+  var collections = ["decisions"], listeners = [], sections = [], summaries = [];
+  var writing = {}, again = {}, dirty = {}, seen = {};
+
+  function nowIso() { return new Date().toISOString(); }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function isoLocal(d) {
+    var o = -d.getTimezoneOffset(), sg = o >= 0 ? "+" : "-";
+    o = Math.abs(o);
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" +
+      pad(d.getMinutes()) + ":" + pad(d.getSeconds()) + sg + pad(Math.floor(o / 60)) + ":" + pad(o % 60);
+  }
+  function hhmm(iso) { var d = new Date(iso); return isNaN(d) ? "" : pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function loadLocal() {
+    try {
+      var t = "wa:__probe__";
+      localStorage.setItem(t, "1"); localStorage.removeItem(t);
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && o.rec && typeof o.rec === "object") Object.keys(o.rec).forEach(function (k) { rec[k] = o.rec[k]; });
+        savedAt = (o && o.saved_at) || "";
+      }
+    } catch (e) { canLocal = false; }
+  }
+  function saveLocal() {
+    if (!canLocal) return;
+    try {
+      savedAt = nowIso();
+      localStorage.setItem(KEY, JSON.stringify({ v: 1, page: cfg.page || document.title, saved_at: savedAt, rec: rec }));
+    } catch (e) { canLocal = false; }
+  }
+  function emit() { listeners.forEach(function (f) { try { f(); } catch (e) { console.error(e); } }); }
+
+  function get(coll, id) { return rec[coll + "/" + id] || null; }
+  function put(coll, id, body) {
+    var k = coll + "/" + id;
+    rec[k] = Object.assign(clone(body), { updatedAt: nowIso() });
+    dirty[k] = true;
+    saveLocal(); emit();
+    if (db && dbState === "ok") writeDb(coll, id);
+  }
+  function remove(coll, id) {
+    var k = coll + "/" + id;
+    delete rec[k]; delete dirty[k];
+    saveLocal(); emit();
+    if (db && SAFE_ID.test(id)) db.collection(coll).doc(id).delete().catch(function () { setDbState("fail"); });
+  }
+  /* 1 つの文書への書き込みは 1 つずつ。書いている間の変更は、終わってから最新を 1 回だけ書く */
+  function writeDb(coll, id) {
+    var k = coll + "/" + id;
+    if (!SAFE_ID.test(id)) { console.warn("work-artifacts: db に書けない id", id); return; }
+    if (writing[k]) { again[k] = true; return; }
+    if (!rec[k]) return;
+    writing[k] = true;
+    db.collection(coll).doc(id).set(rec[k]).then(function () { delete dirty[k]; }, function (e) {
+      setDbState(e && e.code === "quota_exceeded" ? "full" : "fail");
+    }).then(function () {
+      writing[k] = false;
+      if (again[k]) { delete again[k]; writeDb(coll, id); }
+    });
+  }
+  function setDbState(s) { if (dbState !== s) { dbState = s; emit(); } }
+
+  function merge(coll, snap) {
+    snap.docChanges().forEach(function (ch) {
+      var k = coll + "/" + ch.doc.id, v = ch.doc.data(), cur = rec[k];
+      if (!v || typeof v !== "object") return;
+      if (ch.type === "removed") {
+        if (cur && (!cur.updatedAt || String(v.updatedAt || "") >= cur.updatedAt)) delete rec[k];
+        return;
+      }
+      if (!cur || !cur.updatedAt || String(v.updatedAt || "") >= cur.updatedAt) { rec[k] = clone(v); delete dirty[k]; }
+    });
+  }
+  function connectDb() {
+    var c = window.claude;
+    if (cfg.db === false || !c || typeof c.use !== "function") { setDbState("off"); return; }
+    setDbState("wait");
+    Promise.resolve().then(function () { return c.use("db"); }).catch(function () { return null; }).then(function (ns) {
+      if (!ns) { setDbState("off"); return; }
+      db = ns;
+      var timer = setTimeout(function () { if (dbState === "wait") setDbState("slow"); }, 10000);
+      collections.forEach(function (coll) {
+        try {
+          db.collection(coll).onSnapshot(function (snap) {
+            merge(coll, snap);
+            if (!snap.metadata.fromCache && !seen[coll]) {
+              seen[coll] = true;
+              if (collections.every(function (x) { return seen[x]; })) {
+                clearTimeout(timer); setDbState("ok");
+                /* 共有ストアが答える前にこの表示で変えたものだけを送る（前の訪問の控えは送らない） */
+                Object.keys(dirty).forEach(function (k) { var i = k.indexOf("/"); writeDb(k.slice(0, i), k.slice(i + 1)); });
+              }
+            }
+            saveLocal(); emit();
+          }, function () { clearTimeout(timer); setDbState("fail"); });
+        } catch (e) { clearTimeout(timer); setDbState("fail"); }
+      });
+    });
+  }
+
+  /* ---------------- 判断 ---------------- */
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function defOpt(d) { return (d.options || []).filter(function (o) { return o.def; })[0] || null; }
+  function chosen(d) {
+    var r = get("decisions", d.id);
+    return r && r.choice ? (d.options || []).filter(function (o) { return o.v === r.choice; })[0] || null : null;
+  }
+  function live() { return DEC.filter(function (d) { return !d.retired; }); }
+  function answeredCount() { return live().filter(function (d) { return chosen(d); }).length; }
+
+  function buildTable(host) {
+    var hasDue = DEC.some(function (d) { return d.due; }), hasDep = DEC.some(function (d) { return d.depends; });
+    function table(list, withGroups) {
+      var wrap = el("div", "wa-tablewrap"), t = el("table", "wa-table"), th = el("thead"), hr = el("tr");
+      ["番号", "問い", "勧め", "答えないとき"].concat(hasDue ? ["期限"] : [], hasDep ? ["依存"] : [], ["回答"]).forEach(function (h) { hr.appendChild(el("th", null, h)); });
+      th.appendChild(hr); t.appendChild(th);
+      var tb = el("tbody"), last = null, cols = 5 + (hasDue ? 1 : 0) + (hasDep ? 1 : 0);
+      list.forEach(function (d) {
+        if (withGroups && d.group && d.group !== last) {
+          last = d.group;
+          var gr = el("tr", "wa-grp"), gd = el("td", null, d.group + ": " + (GROUPS[d.group] || ""));
+          gd.colSpan = cols; gr.appendChild(gd); tb.appendChild(gr);
+        }
+        var tr = el("tr", d.retired ? "wa-retired" : null), a = el("a", "wa-id", d.id), td0 = el("td");
+        a.href = "#card-" + d.id; td0.appendChild(a); tr.appendChild(td0);
+        tr.appendChild(el("td", "wa-q", d.title));
+        var def = defOpt(d);
+        tr.appendChild(el("td", "wa-rec", d.rec || (def ? def.label : "—")));
+        tr.appendChild(el("td", null, d.retired ? "（不要になった）" : (d.blank || "勧めのとおり")));
+        if (hasDue) tr.appendChild(el("td", null, d.due || ""));
+        if (hasDep) tr.appendChild(el("td", null, d.depends || ""));
+        var st = el("td", "wa-st"); st.setAttribute("data-wa-st", d.id); tr.appendChild(st);
+        if (d.slides && d.slides.length) tr.setAttribute("data-slides", d.slides.join(","));
+        tb.appendChild(tr);
+      });
+      t.appendChild(tb); wrap.appendChild(t);
+      return wrap;
+    }
+    host.textContent = "";
+    var main = DEC.filter(function (d) { return d.group !== "C"; }), c = DEC.filter(function (d) { return d.group === "C"; });
+    if (main.length) host.appendChild(table(main, true));
+    if (c.length) {
+      var det = el("details", "wa-c"), sum = el("summary");
+      sum.appendChild(el("b", null, "C: " + GROUPS.C));
+      sum.appendChild(document.createTextNode(" " + c.length + "件。開くと一覧"));
+      det.appendChild(sum); det.appendChild(table(c, false)); host.appendChild(det);
+    }
+  }
+
+  /* 打っている途中の文は、保存するまで描き直さない。フォーカスが外れたら、待たずに保存する */
+  var noteTimers = {}, notePending = {}, noteFlush = {};
+  function buildCard(d) {
+    var card = el("article", "wa-card" + (d.retired ? " retired" : ""));
+    card.id = "card-" + d.id;
+    if (d.slides && d.slides.length) card.setAttribute("data-slides", d.slides.join(","));
+    var head = el("div", "wa-card-head");
+    head.appendChild(el("span", "wa-id", d.id));
+    head.appendChild(el("h3", null, d.title));
+    var chip = el("span", "wa-chip flag"); chip.setAttribute("data-wa-chip", d.id); head.appendChild(chip);
+    card.appendChild(head);
+    if (d.retired) card.appendChild(el("p", "wa-why", "不要になった: " + d.retired));
+    if (d.why) card.appendChild(el("p", "wa-why", d.why));
+    var fs = el("fieldset"), lg = el("legend", null, d.id + " " + d.title);
+    fs.appendChild(lg);
+    (d.options || []).forEach(function (o) {
+      var lab = el("label", "wa-opt"), inp = el("input"), body = el("span");
+      inp.type = "radio"; inp.name = "wa-" + d.id; inp.value = o.v; inp.id = "wa-" + d.id + "-" + o.v;
+      if (d.retired) inp.disabled = true;
+      inp.addEventListener("change", function () {
+        if (!inp.checked) return;
+        if (noteFlush[d.id]) noteFlush[d.id]();
+        var r = get("decisions", d.id) || {};
+        put("decisions", d.id, { choice: o.v, note: r.note || "" });
+      });
+      body.appendChild(el("span", "wa-lab", o.label));
+      if (o.def) body.appendChild(el("span", "wa-def", "勧め"));
+      if (o.imp) body.appendChild(el("span", "wa-imp", o.imp));
+      lab.appendChild(inp); lab.appendChild(body); fs.appendChild(lab);
+    });
+    card.appendChild(fs);
+    var nl = el("label", "wa-label", "メモ（任意）"), ta = el("textarea");
+    ta.id = "wa-" + d.id + "-note"; nl.htmlFor = ta.id; ta.rows = 2;
+    ta.setAttribute("data-wa-note", d.id);
+    if (d.retired) ta.disabled = true;
+    function flush() {
+      clearTimeout(noteTimers[d.id]);
+      if (!notePending[d.id]) return;
+      notePending[d.id] = false;
+      var r = get("decisions", d.id) || {};
+      if ((r.note || "") !== ta.value) put("decisions", d.id, { choice: r.choice || "", note: ta.value });
+    }
+    noteFlush[d.id] = flush;
+    ta.addEventListener("input", function () {
+      notePending[d.id] = true;
+      clearTimeout(noteTimers[d.id]);
+      noteTimers[d.id] = setTimeout(flush, 600);
+    });
+    ta.addEventListener("blur", flush);
+    card.appendChild(nl); card.appendChild(ta);
+    var foot = el("div", "wa-card-foot"), undo = el("button", "wa-link", "未回答に戻す");
+    undo.type = "button"; undo.setAttribute("data-wa-undo", d.id); undo.hidden = true;
+    undo.addEventListener("click", function () {
+      flush();
+      var r = get("decisions", d.id) || {};
+      put("decisions", d.id, { choice: "", note: r.note || "" });
+    });
+    foot.appendChild(undo);
+    if (d.anchor) { var a = el("a", "wa-small", "本文の該当箇所へ"); a.href = d.anchor; foot.appendChild(a); }
+    card.appendChild(foot);
+    return card;
+  }
+  function buildCards(host) {
+    host.textContent = "";
+    host.classList.add("wa-cards");
+    var main = DEC.filter(function (d) { return d.group !== "C"; }), c = DEC.filter(function (d) { return d.group === "C"; });
+    main.forEach(function (d) { host.appendChild(buildCard(d)); });
+    if (c.length) {
+      var det = el("details", "wa-c"), sum = el("summary"), box = el("div", "wa-cards");
+      sum.appendChild(el("b", null, "C: " + GROUPS.C));
+      sum.appendChild(document.createTextNode(" " + c.length + "件。開くと選び直せる"));
+      det.appendChild(sum);
+      c.forEach(function (d) { box.appendChild(buildCard(d)); });
+      det.appendChild(box); host.appendChild(det);
+      /* 表やリンクから C のカードへ飛んだら開く */
+      window.addEventListener("hashchange", function () { if (/^#card-/.test(location.hash) && det.querySelector(location.hash)) det.open = true; });
+    }
+  }
+  function paintDecisions() {
+    DEC.forEach(function (d) {
+      var r = get("decisions", d.id) || {}, o = chosen(d), def = defOpt(d);
+      (d.options || []).forEach(function (x) {
+        var inp = document.getElementById("wa-" + d.id + "-" + x.v);
+        if (inp) inp.checked = !!(o && o.v === x.v);
+      });
+      var ta = document.querySelector('[data-wa-note="' + d.id + '"]');
+      if (ta && document.activeElement !== ta && !notePending[d.id]) ta.value = r.note || "";
+      var chip = document.querySelector('[data-wa-chip="' + d.id + '"]');
+      if (chip) {
+        chip.textContent = d.retired ? "不要" : o ? "回答済み" : "未回答（" + (d.blank || "勧めで進める") + "）";
+        chip.className = "wa-chip " + (d.retired ? "mute" : o ? "done" : "flag");
+      }
+      var card = document.getElementById("card-" + d.id);
+      if (card) card.classList.toggle("answered", !!o);
+      var undo = document.querySelector('[data-wa-undo="' + d.id + '"]');
+      if (undo) undo.hidden = !o;
+      Array.prototype.forEach.call(document.querySelectorAll('[data-wa-st="' + d.id + '"]'), function (st) {
+        st.textContent = d.retired ? "—" : o ? "回答済み" : "未回答";
+        st.title = o ? o.label : (def ? "勧め: " + def.label : "");
+      });
+    });
+  }
+
+  /* ---------------- JSON ---------------- */
+  function payload() {
+    var answers = {};
+    live().forEach(function (d) {
+      var r = get("decisions", d.id) || {}, o = chosen(d), def = defOpt(d), use = o || def;
+      answers[d.id] = { question: d.title, choice: use ? use.label : "", value: use ? use.v : "", note: (r.note || "").trim(), answered: !!o };
+    });
+    var out = { format: "work-artifacts/v1", page: cfg.page || document.title };
+    if (cfg.task) out.task = cfg.task;
+    out.source = cfg.source || location.pathname;
+    if (cfg.url) out.url = cfg.url;
+    if (cfg.round) out.round = cfg.round;
+    out.copied_at = isoLocal(new Date());
+    out.blank_means = BLANK;
+    out.answers = answers;
+    sections.forEach(function (f) { try { Object.assign(out, f()); } catch (e) { console.error(e); } });
+    return out;
+  }
+  function jsonText() { return JSON.stringify(payload(), null, 2); }
+
+  /* ---------------- 返事の欄（P3・P9） ---------------- */
+  var panels = [], bar = null, shown = [];
+  function storeText() {
+    var t = savedAt ? "（保存 " + hhmm(savedAt) + "）" : "";
+    switch (dbState) {
+      case "ok": return { text: "共有の保存先に保存しています（Claudeが読めます）。この端末にも控えています" + t, bad: false };
+      case "wait": return { text: "共有の保存先を確かめています。この端末には保存しています" + t, bad: false };
+      case "slow": return { text: "共有の保存先にまだつながりません。この端末には保存しています" + t, bad: true };
+      case "full": return { text: "共有の保存先がいっぱいで保存できません。この端末には保存しています。JSONをコピーして渡してください", bad: true };
+      case "fail": return { text: "共有の保存先に保存できませんでした。この端末にだけ保存しています。JSONをコピーして渡してください", bad: true };
+    }
+    if (canLocal) return { text: "この端末のこのブラウザにだけ保存しています。JSONをコピーして渡してください" + t, bad: false };
+    return { text: "この画面では保存できません（再読み込みで消えます）。JSONをコピーして渡してください", bad: true };
+  }
+  function countText() {
+    var n = live().length, s = n ? answeredCount() + " / " + n + " 件に回答" : "";
+    var extra = summaries.map(function (f) { try { return f(); } catch (e) { return ""; } }).filter(Boolean);
+    return [s].concat(extra).filter(Boolean).join("・");
+  }
+  function say(node, text, bad) {
+    node.textContent = text; node.classList.toggle("bad", !!bad);
+    clearTimeout(node._t); node._t = setTimeout(function () { node.textContent = ""; }, 8000);
+  }
+  function copy(P, extraMsg) {
+    var txt = jsonText(), msgs = [P.msg].concat(extraMsg ? [extraMsg] : []);
+    panels.forEach(function (p) { p.json.value = txt; });
+    function ok() { msgs.forEach(function (m) { say(m, "コピーしました。セッションに貼ってください（" + BLANK + "）", false); }); }
+    function fail() {
+      msgs.forEach(function (m) { say(m, "コピーできませんでした。下の欄を選んで写してください", true); });
+      P.det.open = true;
+      try { P.json.focus(); P.json.select(); } catch (e) { /* 無視 */ }
+    }
+    function legacy() {
+      try {
+        P.det.open = true; P.json.focus(); P.json.select(); P.json.setSelectionRange(0, txt.length);
+        if (document.execCommand("copy")) ok(); else fail();
+      } catch (e) { fail(); }
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(ok, legacy); return; }
+    } catch (e) { /* 次の手へ */ }
+    legacy();
+  }
+  /* artifact の中では confirm() が常に false を返すので、消すのは 2 回押しにする */
+  function clearAll(btn, P) {
+    if (!btn._armed) {
+      btn._armed = true; btn.classList.add("armed"); btn.textContent = "もう一度押すと消します";
+      btn._t = setTimeout(function () { btn._armed = false; btn.classList.remove("armed"); btn.textContent = "返事をすべて消す"; }, 5000);
+      return;
+    }
+    clearTimeout(btn._t); btn._armed = false; btn.classList.remove("armed"); btn.textContent = "返事をすべて消す";
+    Object.keys(notePending).forEach(function (k) { notePending[k] = false; clearTimeout(noteTimers[k]); });
+    Object.keys(rec).forEach(function (k) { var i = k.indexOf("/"); remove(k.slice(0, i), k.slice(i + 1)); });
+    try { localStorage.removeItem(KEY); } catch (e) { /* 無視 */ }
+    savedAt = "";
+    emit();
+    say(P.msg, "消しました（未回答は" + BLANK.replace(/^未回答は/, "") + "）", false);
+  }
+  function buildPanel(host) {
+    host.textContent = ""; host.classList.add("wa-panel");
+    if (!host.id) host.id = "wa-panel-" + (panels.length + 1);
+    var row = el("div", "wa-panel-row"), count = el("span", "wa-count");
+    var cp = el("button", "wa-btn primary", "JSONをコピー"); cp.type = "button";
+    var clr = el("button", "wa-btn quiet", "返事をすべて消す"); clr.type = "button";
+    row.appendChild(count); row.appendChild(cp); row.appendChild(clr);
+    var status = el("div", "wa-status"), msg = el("div", "wa-msg");
+    msg.setAttribute("role", "status"); msg.setAttribute("aria-live", "polite");
+    var det = el("details"), sum = el("summary", null, "JSONを表示（コピーのボタンが効かないときは、ここから選んで写す）");
+    var js = el("textarea", "wa-ta wa-json"); js.readOnly = true; js.spellcheck = false; js.setAttribute("aria-label", "セッションに貼るJSON");
+    det.appendChild(sum); det.appendChild(js);
+    host.appendChild(row); host.appendChild(status); host.appendChild(msg); host.appendChild(det);
+    var P = { el: host, count: count, status: status, msg: msg, json: js, det: det };
+    cp.addEventListener("click", function () { copy(P); });
+    clr.addEventListener("click", function () { clearAll(clr, P); });
+    panels.push(P);
+  }
+  function buildBar() {
+    bar = el("div", "wa-bar"); bar.setAttribute("role", "region"); bar.setAttribute("aria-label", "返事");
+    var count = el("span"), msg = el("span", "wa-msg"), go = el("a", null, "返事の欄へ"), cp = el("button", "wa-btn primary", "JSONをコピー");
+    msg.setAttribute("role", "status");
+    go.href = "#" + panels[0].el.id; cp.type = "button";
+    cp.addEventListener("click", function () { copy(panels[0], msg); });
+    bar.appendChild(count); bar.appendChild(msg); bar.appendChild(go); bar.appendChild(cp);
+    bar._count = count;
+    document.body.appendChild(bar); document.body.classList.add("wa-has-bar");
+    if ("IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) {
+          var i = shown.indexOf(e.target);
+          if (e.isIntersecting && i < 0) shown.push(e.target);
+          if (!e.isIntersecting && i >= 0) shown.splice(i, 1);
+        });
+        bar.classList.toggle("wa-hide", shown.length > 0);
+      });
+      panels.forEach(function (p) { io.observe(p.el); });
+    }
+  }
+  function paintPanels() {
+    var st = storeText(), c = countText(), txt = null;
+    panels.forEach(function (p) {
+      p.count.textContent = c;
+      p.status.textContent = st.text; p.status.classList.toggle("bad", st.bad);
+      if (p.det.open && document.activeElement !== p.json) p.json.value = txt || (txt = jsonText());
+    });
+    if (bar) bar._count.textContent = c;
+  }
+
+  /* ---------------- ほかの部品への口 ---------------- */
+  window.WA_KIT = {
+    config: cfg, get: get, put: put, remove: remove, json: jsonText, payload: payload,
+    onChange: function (f) { listeners.push(f); },
+    addCollection: function (name) { if (collections.indexOf(name) < 0) collections.push(name); },
+    addSection: function (f) { sections.push(f); },
+    addSummary: function (f) { summaries.push(f); },
+    refresh: function () { emit(); },
+    state: function () { return { db: dbState, local: canLocal, savedAt: savedAt }; },
+    el: el
+  };
+
+  function init() {
+    DEC.forEach(function (d) { if (!SAFE_ID.test(d.id)) console.warn("work-artifacts: id は英数字と _ . ~ : @ + - だけにする", d.id); });
+    loadLocal();
+    Array.prototype.forEach.call(document.querySelectorAll('[data-wa="table"]'), buildTable);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-wa="cards"]'), buildCards);
+    var ps = document.querySelectorAll('[data-wa="panel"]');
+    if (!ps.length) {
+      var p = el("div"); p.setAttribute("data-wa", "panel");
+      (document.querySelector("main") || document.body).appendChild(p);
+      ps = [p];
+    }
+    Array.prototype.forEach.call(ps, buildPanel);
+    if (cfg.bar !== false) buildBar();
+    listeners.unshift(paintDecisions);
+    listeners.push(paintPanels);
+    panels.forEach(function (P) { P.det.addEventListener("toggle", paintPanels); });
+    emit();
+    if (/^#card-/.test(location.hash)) {
+      var t = document.querySelector(location.hash);
+      if (t) { var det = t.closest("details"); if (det) det.open = true; t.scrollIntoView(); }
+    }
+    window.addEventListener("pagehide", function () { Object.keys(noteFlush).forEach(function (k) { noteFlush[k](); }); });
+    window.addEventListener("storage", function (e) {
+      if (e.key !== KEY) return;
+      try {
+        var o = e.newValue ? JSON.parse(e.newValue) : { rec: {} };
+        Object.keys(rec).forEach(function (k) { delete rec[k]; });
+        Object.keys((o && o.rec) || {}).forEach(function (k) { rec[k] = o.rec[k]; });
+        savedAt = (o && o.saved_at) || "";
+        emit();
+      } catch (x) { /* 無視 */ }
+    });
+    connectDb();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();
+</script>
+<!-- wa:end answers.js -->
+<!-- wa:begin comments.js (work-artifacts kit。直すときはキットを直し、kit_apply.py で写す) -->
+<script id="wa-comments-js">
+/* work-artifacts kit: comments.js
+   ページ・見出し・項目ごとのコメント欄と、Claudeからの質問（P5）。answers.js の保存と JSON を使うので、answers.js の後に置く。
+   ページの側に書くもの（この部品より前の <script>）:
+     window.WA_CONFIG.round = 2              ページの版。上げると、前の版へのコメントは「反映済み」として畳み、欄は空から始まる
+     window.WA_CONFIG.comment_states = [...] 状態の選択肢（既定は 要確認・要修正・OK・メモ。false で出さない）
+     window.WA_QUESTIONS = [{id, target, text, options?}]   Claudeからの質問。解決したら次の版で消す
+     window.WA_SLIDES = [{n, title, sum?, rel?, done?}]     data-wa="slide-comments" を使うとき（slide-pane.js と共用）
+   置き場所:
+     <div data-wa-comment="s03" data-label="スライド3 チラーモデル"></div>   1 つのコメント欄（target は英数字）
+     <div data-wa="slide-comments"></div>   WA_SLIDES の 1 枚ごとに、題・要約・関係する判断・コメント欄のカード（target は s01, s02, …）
+     <div data-wa="questions"></div>        ページに欄の無い target への質問の置き場（無ければ data-wa-comment="general" か返事の欄の前）
+   直すときはキットを直し、scripts/kit_apply.py で各ページに写す。 */
+(function () {
+  "use strict";
+  var K = window.WA_KIT;
+  if (!K) { console.error("work-artifacts: comments.js は answers.js の後に置く"); return; }
+  var cfg = window.WA_CONFIG || {};
+  var ROUND = Number(cfg.round) || 1;
+  var STATES = cfg.comment_states === false ? [] : (cfg.comment_states || [
+    { v: "question", label: "要確認" }, { v: "fix", label: "要修正" }, { v: "ok", label: "OK" }, { v: "note", label: "メモ" }
+  ]);
+  var QS = (window.WA_QUESTIONS || []).filter(function (q) { return q && q.id; });
+  var SL = (window.WA_SLIDES || []).filter(function (s) { return s && s.n; });
+  /* 打っている途中の文は、保存するまで描き直さない。フォーカスが外れたら、待たずに保存する */
+  var labels = {}, order = [], timers = {}, pending = {}, flushers = {};
+  function typed(ta, key, save) {
+    function flush() { clearTimeout(timers[key]); if (!pending[key]) return; pending[key] = false; save(ta.value); }
+    flushers[key] = flush;
+    ta.addEventListener("input", function () { pending[key] = true; clearTimeout(timers[key]); timers[key] = setTimeout(flush, 600); });
+    ta.addEventListener("blur", flush);
+    return flush;
+  }
+  var el = K.el;
+
+  K.addCollection("comments");
+  if (QS.length) K.addCollection("questions");
+
+  function sid(n) { return "s" + (n < 10 ? "0" : "") + n; }
+  function stLabel(v) { var s = STATES.filter(function (x) { return x.v === v; })[0]; return s ? s.label : v || ""; }
+  function rawC(t) { return K.get("comments", t) || null; }
+  function cur(t) { var r = rawC(t); return r && (Number(r.round) || 1) === ROUND ? r : null; }
+  function prevOf(t) {
+    var r = rawC(t);
+    if (!r) return null;
+    if ((Number(r.round) || 1) < ROUND && (r.text || r.status)) return { round: Number(r.round) || 1, status: r.status || "", text: r.text || "" };
+    return (r.prev && r.prev[0]) || null;
+  }
+  function filled(t) { var c = cur(t); return !!(c && ((c.text || "").trim() || c.status)); }
+  function writeC(t, patch) {
+    var r = rawC(t) || {}, c = cur(t), prev = (r.prev || []).slice();
+    if (!c && (r.text || r.status)) prev.unshift({ round: Number(r.round) || 1, status: r.status || "", text: r.text || "" });
+    var next = Object.assign({ status: c ? c.status || "" : "", text: c ? c.text || "" : "" }, patch, { round: ROUND });
+    if (prev.length) next.prev = prev.slice(0, 5);
+    K.put("comments", t, next);
+  }
+
+  /* ---- Claudeからの質問 ---- */
+  function qRec(id) { return K.get("questions", id) || {}; }
+  function buildQuestion(q) {
+    var box = el("div", "wa-qa"); box.setAttribute("data-wa-q", q.id);
+    var p = el("p"); p.appendChild(el("b", null, "Claudeからの質問 " + q.id + ": ")); p.appendChild(document.createTextNode(q.text));
+    box.appendChild(p);
+    (q.options || []).forEach(function (o, i) {
+      var lab = el("label", "wa-opt"), inp = el("input"), sp = el("span", "wa-lab", o);
+      inp.type = "radio"; inp.name = "wa-q-" + q.id; inp.value = o; inp.id = "wa-q-" + q.id + "-" + i;
+      inp.addEventListener("change", function () {
+        if (!inp.checked) return;
+        if (flushers["q:" + q.id]) flushers["q:" + q.id]();
+        K.put("questions", q.id, { choice: o, text: qRec(q.id).text || "" });
+      });
+      lab.appendChild(inp); lab.appendChild(sp); box.appendChild(lab);
+    });
+    var ta = el("textarea"); ta.rows = 2; ta.placeholder = (q.options || []).length ? "補足（任意）" : "答え";
+    ta.setAttribute("aria-label", q.id + " への答え"); ta.setAttribute("data-wa-qtext", q.id);
+    typed(ta, "q:" + q.id, function (v) {
+      var r = qRec(q.id);
+      if ((r.text || "") !== v) K.put("questions", q.id, { choice: r.choice || "", text: v });
+    });
+    box.appendChild(ta);
+    return box;
+  }
+  function paintQuestions() {
+    QS.forEach(function (q) {
+      var r = qRec(q.id);
+      (q.options || []).forEach(function (o, i) { var inp = document.getElementById("wa-q-" + q.id + "-" + i); if (inp) inp.checked = r.choice === o; });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-wa-qtext="' + q.id + '"]'), function (ta) { if (document.activeElement !== ta && !pending["q:" + q.id]) ta.value = r.text || ""; });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-wa-q="' + q.id + '"]'), function (b) { b.classList.toggle("answered", !!(r.choice || (r.text || "").trim())); });
+    });
+  }
+
+  /* ---- コメント欄 ---- */
+  function buildBlock(host) {
+    var t = host.getAttribute("data-wa-comment");
+    if (!/^[A-Za-z0-9_.~:@+-]{1,120}$/.test(t)) { console.warn("work-artifacts: data-wa-comment は英数字にする", t); return; }
+    if (order.indexOf(t) < 0) order.push(t);
+    labels[t] = host.getAttribute("data-label") || labels[t] || t;
+    host.textContent = ""; host.classList.add("wa-cmt");
+    QS.filter(function (q) { return (q.target || "general") === t; }).forEach(function (q) { host.appendChild(buildQuestion(q)); });
+    if (STATES.length) {
+      var seg = el("div", "wa-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", labels[t] + " の状態");
+      STATES.forEach(function (s) {
+        var b = el("button", null, s.label); b.type = "button"; b.setAttribute("data-st", s.v); b.setAttribute("aria-pressed", "false");
+        b.addEventListener("click", function () {
+          if (flushers["c:" + t]) flushers["c:" + t]();
+          var c = cur(t);
+          writeC(t, { status: c && c.status === s.v ? "" : s.v });
+        });
+        seg.appendChild(b);
+      });
+      host.appendChild(seg);
+    }
+    var ta = el("textarea"); ta.rows = 2; ta.setAttribute("data-wa-ctext", t);
+    ta.placeholder = host.getAttribute("data-placeholder") || "コメント（任意）";
+    ta.setAttribute("aria-label", labels[t] + " へのコメント");
+    typed(ta, "c:" + t, function (v) { var c = cur(t); if (((c && c.text) || "") !== v) writeC(t, { text: v }); });
+    host.appendChild(ta);
+    var pv = el("div", "wa-prev"); pv.hidden = true; pv.setAttribute("data-wa-prev", t);
+    host.appendChild(pv);
+  }
+  function paintBlocks() {
+    order.forEach(function (t) {
+      var c = cur(t) || {}, p = prevOf(t);
+      Array.prototype.forEach.call(document.querySelectorAll('[data-wa-ctext="' + t + '"]'), function (ta) { if (document.activeElement !== ta && !pending["c:" + t]) ta.value = c.text || ""; });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-wa-comment="' + t + '"] .wa-seg button'), function (b) { b.setAttribute("aria-pressed", c.status === b.getAttribute("data-st") ? "true" : "false"); });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-wa-prev="' + t + '"]'), function (pv) {
+        pv.hidden = !p;
+        pv.textContent = p ? "前の版（第" + p.round + "版）へのコメント（反映済み）: " + (p.status ? "［" + stLabel(p.status) + "］" : "") + p.text : "";
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-wa-cchip="' + t + '"]'), function (ch) {
+        var on = filled(t);
+        ch.textContent = on ? (c.status ? stLabel(c.status) : "コメントあり") : "コメントなし";
+        ch.className = "wa-chip " + (on ? (c.status === "fix" || c.status === "question" ? "flag" : "done") : "mute");
+      });
+      var card = document.querySelector('[data-wa-scard="' + t + '"]');
+      if (card) card.classList.toggle("has", filled(t));
+    });
+  }
+
+  /* ---- スライドごとのカード ---- */
+  function buildSlideCards(host) {
+    host.textContent = ""; host.classList.add("wa-scards");
+    SL.forEach(function (s) {
+      var t = sid(s.n), card = el("div", "wa-scard");
+      card.id = "sc-" + s.n; card.setAttribute("data-slide-card", s.n); card.setAttribute("data-slides", String(s.n)); card.setAttribute("data-wa-scard", t);
+      var head = el("div", "wa-scard-head"), chips = el("div", "wa-chips");
+      head.appendChild(el("span", "wa-id", String(s.n)));
+      head.appendChild(el("h3", null, s.title || ""));
+      (s.rel || []).forEach(function (d) { var a = el("a", "wa-chip", d); a.href = "#card-" + d; chips.appendChild(a); });
+      if (s.done) chips.appendChild(el("span", "wa-chip done", s.done));
+      var ch = el("span", "wa-chip mute", "コメントなし"); ch.setAttribute("data-wa-cchip", t); chips.appendChild(ch);
+      head.appendChild(chips); card.appendChild(head);
+      if (s.sum) card.appendChild(el("p", "wa-sum", s.sum));
+      var blk = el("div"); blk.setAttribute("data-wa-comment", t); blk.setAttribute("data-label", "スライド" + s.n + " " + (s.title || ""));
+      card.appendChild(blk); host.appendChild(card);
+    });
+  }
+
+  /* ---- JSON と進み具合 ---- */
+  K.addSection(function () {
+    var comments = {}, questions = {};
+    order.forEach(function (t) {
+      var c = cur(t);
+      if (c && ((c.text || "").trim() || c.status)) comments[t] = { target: labels[t] || t, status: c.status ? stLabel(c.status) : "", text: (c.text || "").trim() };
+    });
+    QS.forEach(function (q) {
+      var r = qRec(q.id);
+      questions[q.id] = { question: q.text, target: labels[q.target || "general"] || q.target || "general", choice: r.choice || "", text: (r.text || "").trim(), answered: !!(r.choice || (r.text || "").trim()) };
+    });
+    var out = { comments: comments };
+    if (QS.length) out.questions = questions;
+    return out;
+  });
+  K.addSummary(function () {
+    var n = order.filter(filled).length, s = "コメント " + n + " 件";
+    if (QS.length) {
+      var a = QS.filter(function (q) { var r = qRec(q.id); return r.choice || (r.text || "").trim(); }).length;
+      s += "・質問 " + a + " / " + QS.length + " 件に回答";
+    }
+    return s;
+  });
+
+  function init() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-wa="slide-comments"]'), buildSlideCards);
+    Array.prototype.forEach.call(document.querySelectorAll("[data-wa-comment]"), buildBlock);
+    var orphan = QS.filter(function (q) { return order.indexOf(q.target || "general") < 0; });
+    if (orphan.length) {
+      var host = document.querySelector('[data-wa="questions"]');
+      if (!host) {
+        host = el("div"); host.setAttribute("data-wa", "questions");
+        var panel = document.querySelector('[data-wa="panel"]');
+        if (panel) panel.parentNode.insertBefore(host, panel); else (document.querySelector("main") || document.body).appendChild(host);
+      }
+      host.classList.add("wa-cmt");
+      orphan.forEach(function (q) { host.appendChild(buildQuestion(q)); });
+    }
+    K.onChange(function () { paintBlocks(); paintQuestions(); });
+    window.addEventListener("pagehide", function () { Object.keys(flushers).forEach(function (k) { flushers[k](); }); });
+    K.refresh();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();
+</script>
+<!-- wa:end comments.js -->
+</body>
+</html>
