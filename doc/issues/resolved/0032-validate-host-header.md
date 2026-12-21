@@ -2,7 +2,7 @@
 title: すべてのエンドポイントでHostヘッダを検査してDNSリバインディングを防ぐ
 type: bug
 priority: high
-status: open
+status: resolved
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -147,3 +147,20 @@ catscopeは、どのエンドポイントでも`Host`ヘッダを検査してい
 - `Host`の検査は、応答を読まない他のサイトからの要求を防がない（例：`<img>`で`/preview/`のEPSを変換させる）。SPECには、DNSリバインディングへの対策だと書く。
 - `httptest.NewRequest`は、`Host`を`example.com`にする（`net/http/httptest/httptest.go`の88行目）。`setupRoutes`の中で検査すると、`server_test.go`と`render_test.go`の既存のテストが403になる。外側に置けば影響しない。新しいテストでは`req.Host`を明示する。
 - `Origin`の判定は#0031のアップロードと同じ規則なので、共通の関数（例：`sameOrigin(r *http.Request) bool`）にしてよい。先に入るほうで作り、後のほうで使う。
+
+## Resolution
+
+ブランチ`ticket/0032-validate-host-header`のコミットa7974b1で実装した（masterの7d04681から分岐）。
+
+- `hostcheck.go`（新規）：`--allowed-host`の型（カンマ区切りと繰り返し）と値の検証、`Host`の正規化と判定、`hostCheckMiddleware`、#0031で使う`sameOrigin`。
+- `server.go`：`newHandler`で`hostCheckMiddleware(allowed, authMiddleware(auth, mux))`と組み立てる。
+- `main.go`：`--allowed-host`を加え、`flag.Parse`の直後に検証する（無効な値は終了コード1）。
+- `watcher.go`：`InsecureSkipVerify`をやめ、`sameOrigin`で確かめてから`websocket.Accept`を呼ぶ。拒んだときのログは`slog.Warn`で、`Origin`、`Host`、プロキシで`Host`を引き継ぐ必要があることを書く。
+- テスト：`hostcheck_test.go`（新規）と`watcher_test.go`に11件。判定の表、`--allowed-host`の正常な値と18種の無効な値、エンドポイントごとの403、生のTCPでの絶対形式の要求とHTTP/1.0、`sameOrigin`の表、WebSocketの`Origin`（他のサイト、`null`、DNSリバインディング、`Host`を書き換えるプロキシ）。
+- 文書：`doc/SPEC.md`（2.2、3.4、4.3を新設、11.7）、`README.md`（オプションの表と「Allowed host names」の節）、`CLAUDE.md`（構成図とKey Design Decisions）。
+- チケットとの違い（評価役がどれも認めた）：ポートが数字でない`Host`も拒む。WebSocketは`sameOrigin`で先に拒み、ライブラリの検査も残す。無効な`--allowed-host`では`--version`も終了コード1になる。`watcher.go`の既存の構造体の揃えがgofmtで直った。
+- 既存の問題（この変更とは無関係で、masterでも起きる）：`go vet ./...`と`go test ./...`は`examples/code/sample.c`のため失敗するので、ルートのパッケージ（`go vet .`、`go test .`）で確かめた。e2eの`tests/font-selector.spec.ts:45`はmasterでも失敗する。
+
+Evaluator: PASS — Sonnet evaluator (ticket:ticket-evaluator; Codex CLI not logged in). Ran gofmt on changed files, `go vet .`, `go test -count=1 .`, `go test -race` on the new tests, `go build`, e2e 61 passed / 1 pre-existing failure (font-selector.spec.ts:45, also fails on master), and manual Host/Origin bypass attempts against a built binary (all rejected or harmless).
+human-review: recommended — security-sensitive Host/Origin handling and user-visible compatibility change (FQDN and proxy domains need `--allowed-host`; Host-rewriting proxies break WebSocket).
+Review-state: ready-to-apply
