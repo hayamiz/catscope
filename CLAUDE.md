@@ -49,6 +49,7 @@ catscope/
 ├── watcher.go           # File watching, WebSocket management
 ├── converter.go         # EPS conversion (optional ImageMagick)
 ├── pathutil.go          # Path resolution, security validation
+├── hostcheck.go         # Host header validation, Origin check, --allowed-host
 ├── frontend/            # Frontend assets (go:embed target)
 │   ├── index.html
 │   ├── css/style.css
@@ -126,6 +127,9 @@ npx playwright test
 
 ### Path Security
 All file-serving endpoints MUST validate that the resolved absolute path starts with `TOP_DIR`. Use `filepath.Abs` + `filepath.EvalSymlinks` for canonicalization. Return 403 for any path outside `TOP_DIR`. This is the most security-critical code path — test exhaustively.
+
+### Host Header Validation
+Every request goes through `hostCheckMiddleware`, which wraps `authMiddleware` in `newHandler`. It returns 403 unless the `Host` is an IP address, a localhost name, the machine's host name, a `--bind` name or an `--allowed-host` name (DNS rebinding protection). Register new endpoints in `setupRoutes` so they stay behind it. WebSocket and any endpoint with side effects must also check `Origin` against `Host` with `sameOrigin`.
 
 ### SVG Handling
 SVG files are served as-is with `Content-Type: image/svg+xml`. No server-side conversion.

@@ -15,6 +15,13 @@ import (
 	"strings"
 )
 
+// newHandler assembles the server's handler: the Host check runs first for
+// every request, then authentication, then routing.
+func newHandler(topDir string, watcher *watcherHub, auth *authState, allowed hostAllowlist) http.Handler {
+	mux := setupRoutes(topDir, watcher, auth)
+	return hostCheckMiddleware(allowed, authMiddleware(auth, mux))
+}
+
 func setupRoutes(topDir string, watcher *watcherHub, auth *authState) *http.ServeMux {
 	mux := http.NewServeMux()
 
