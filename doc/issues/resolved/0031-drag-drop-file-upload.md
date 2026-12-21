@@ -2,7 +2,7 @@
 title: ドラッグ＆ドロップによるファイルのアップロード機能を追加する
 type: feature
 priority: medium
-status: open
+status: resolved
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -263,3 +263,20 @@ PDFのiframe（`app.js`の355〜358行目）の上に直接ドロップしたと
    - アップロードが無効のときのトースト（決定3）は、今の`--no-password`のサーバで確かめる。起動時の問い（`y`、`yes`など）は、決定1の差し替えられる関数のユニットテストで確かめる。
 29. **細部1〜8**：トリアージの「細部」の1〜7は勧めのとおりに進める。8（パスワードの総当たり）は#0032で扱う。
 30. **#0032との順序**：#0032（`Host`の検査）を先に実装する。#0031のアップロードの`Origin`の検査（決定4）は、#0032で作る共通の関数（例：`sameOrigin`）を使う。`Host`を書き換えるリバースプロキシは#0032の決定4のとおり支えないので、アップロードも同じ規則になる。
+
+## Resolution
+
+ブランチ`ticket/0031-drag-drop-file-upload`の4件のコミットで実装した。決定30のとおり、#0032のブランチ（`ticket/0032-validate-host-header`のa7974b1）から分岐しているので、#0032を先に取り込む。
+
+- 7066c77 `feat: Add file upload endpoint and startup options (#0031)`：`upload.go`（新規。エンドポイント、サイズの解析、名前の検査、一時ファイル、配置）、`main.go`（`--allow-upload`、`--max-upload-size`、起動時の問い、`Upload: enabled|disabled`）、`auth.go`（`askEnableUpload`）、`server.go`（ルート、`index.html`への値の受け渡し、`/api/lsdir/`で一時ファイルを隠す）。
+- b318a56 `feat: Add drag-and-drop upload UI (#0031)`：`frontend/index.html`、`frontend/js/app.js`、`frontend/css/style.css`。ツリーと右側の領域へのドロップ、ドラッグ中の展開、モーダルのダイアログ、待ち行列、進捗のトースト、アップロード後の強調、iframeの受け手。
+- b005c15 `test: Add upload e2e tests with a password-protected server (#0031)`：`e2e/scripts/start-upload-server.sh`（util-linuxの`script`でパスワードを入れて`--allow-upload`で起動）、`e2e/upload-server.ts`、`e2e/playwright.config.ts`（webServerを2つ）、`e2e/tests/upload.spec.ts`（21件）。
+- 6497444 `docs: Document file upload (#0031)`：`doc/SPEC.md`、`README.md`、`CLAUDE.md`。
+- テスト：`upload_test.go`と`main_test.go`（新規）、`server_test.go`。状態コードのすべて（201、400、401、403、404、409、413、415、507）、パストラバーサルの各種、名前の各種、別名の番号、上書きの権限、umaskごとの新しいファイルの権限、ストリーミングでの上限、途中で切れた本文と切断で一時ファイルが残らないこと、ハードリンクを使えないときの切り替え、競合、起動の処理（フラグの組み合わせ、問いへの答え、終了コード）。
+- チケットとの違い（評価役がどれも認めた）：成功は201で`{"name","path"}`を返す。本文が途中で切れたときは`400 incomplete_body`、アップロード先がファイルなら`400 not_a_directory`。一時ファイルは`os.CreateTemp`でなくO_EXCLとモード0666で開く（umaskを効かせるため）。上書きで保つのは`Perm()`のビットだけ。ダイアログで409になったファイルは「Choose again (N)」で選び直す。本文を送り終えた後の中止は「Result unknown」と示す。既存の`loadDirectory`もパスをURLエンコードするようにした。トーストは`#toast-container`に積む。
+- 残っていること：決定27の、画面のあるChromiumとFirefoxでPDFのウィンドウの上に直接ドロップしたときの確認（人が行う）。上書きしたファイルを開いているウィンドウが更新されないのは#0033の不具合のため。
+- 既存の問題（masterでも起きる）：`go vet ./...`と`go test ./...`は`examples/code/sample.c`のため失敗するので、ルートのパッケージで確かめた。e2eの`tests/font-selector.spec.ts:45`はmasterでも失敗する。
+
+Evaluator: PASS — Sonnet evaluator (ticket:ticket-evaluator; Codex CLI not logged in). Ran gofmt on changed files, `go vet .`, `go test -count=1 .`, `go test -race -count=1 .`, e2e 82 passed / 1 pre-existing failure (font-selector.spec.ts:45), and attacks against a PTY-started binary: traversal and symlink escapes, invalid names, cross-origin and `Origin: null`, non-octet-stream bodies, missing session, wrong Host, OPTIONS (no CORS headers), oversize by Content-Length and chunked, aborted bodies (no temp files left), overwrite onto symlinks and directories, 20-way parallel fail/rename races — no blocking findings.
+human-review: recommended — new write feature on a security-sensitive path; manual PDF-iframe drop check in headed browsers (decision 27) still pending.
+Review-state: ready-to-apply
