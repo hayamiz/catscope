@@ -274,7 +274,8 @@ PDFのiframe（`app.js`の355〜358行目）の上に直接ドロップしたと
 - 6497444 `docs: Document file upload (#0031)`：`doc/SPEC.md`、`README.md`、`CLAUDE.md`。
 - テスト：`upload_test.go`と`main_test.go`（新規）、`server_test.go`。状態コードのすべて（201、400、401、403、404、409、413、415、507）、パストラバーサルの各種、名前の各種、別名の番号、上書きの権限、umaskごとの新しいファイルの権限、ストリーミングでの上限、途中で切れた本文と切断で一時ファイルが残らないこと、ハードリンクを使えないときの切り替え、競合、起動の処理（フラグの組み合わせ、問いへの答え、終了コード）。
 - チケットとの違い（評価役がどれも認めた）：成功は201で`{"name","path"}`を返す。本文が途中で切れたときは`400 incomplete_body`、アップロード先がファイルなら`400 not_a_directory`。一時ファイルは`os.CreateTemp`でなくO_EXCLとモード0666で開く（umaskを効かせるため）。上書きで保つのは`Perm()`のビットだけ。ダイアログで409になったファイルは「Choose again (N)」で選び直す。本文を送り終えた後の中止は「Result unknown」と示す。既存の`loadDirectory`もパスをURLエンコードするようにした。トーストは`#toast-container`に積む。
-- 残っていること：決定27の、画面のあるChromiumとFirefoxでPDFのウィンドウの上に直接ドロップしたときの確認（人が行う）。上書きしたファイルを開いているウィンドウが更新されないのは#0033の不具合のため。
+- PDFのウィンドウの上へのドロップの確認（決定27。取り込みの後の2026-12-21に、利用者が画面のあるブラウザで確かめた）：ドラッグ中にPDFのウィンドウの外を一度通ってからPDFの上に来ると、オーバーレイが出てアップロードできる。ブラウザのウィンドウの端などから直接PDFのウィンドウの上に入ると、オーバーレイが出ず、ドロップするとブラウザの別のタブでそのファイルが開いた（アップロードはされず、catscopeの画面はそのまま）。決定27のとおり、`doc/SPEC.md`の7.8.2に既知の制限として書き、対策は#0035にした。
+- 上書きしたファイルを開いているウィンドウが更新されないのは#0033の不具合のため。
 - 既存の問題（masterでも起きる）：`go vet ./...`と`go test ./...`は`examples/code/sample.c`のため失敗するので、ルートのパッケージで確かめた。e2eの`tests/font-selector.spec.ts:45`はmasterでも失敗する。
 
 Evaluator: PASS — Sonnet evaluator (ticket:ticket-evaluator; Codex CLI not logged in). Ran gofmt on changed files, `go vet .`, `go test -count=1 .`, `go test -race -count=1 .`, e2e 82 passed / 1 pre-existing failure (font-selector.spec.ts:45), and attacks against a PTY-started binary: traversal and symlink escapes, invalid names, cross-origin and `Origin: null`, non-octet-stream bodies, missing session, wrong Host, OPTIONS (no CORS headers), oversize by Content-Length and chunked, aborted bodies (no temp files left), overwrite onto symlinks and directories, 20-way parallel fail/rename races — no blocking findings.
