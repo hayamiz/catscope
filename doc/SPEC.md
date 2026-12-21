@@ -264,7 +264,7 @@ No `OPTIONS` (CORS preflight) handling exists, so the endpoint answers `405 Meth
 ### 4.2 Security Policy ✅
 
 - **Default Bind**: `127.0.0.1` (localhost only)
-- **Authentication**: Password-based authentication is enabled by default. On startup, the server prompts for a password (with echo disabled). The password is SHA-256 hashed and stored in memory. Clients hash the password with SHA-256 in the browser before sending. On successful authentication, a session cookie (`catscope_session`) is set. All routes and WebSocket connections require a valid session. Use `--no-password` to disable authentication
+- **Authentication**: Password-based authentication is enabled by default. On startup, the server prompts for a password (with echo disabled). The password is SHA-256 hashed and stored in memory. Clients hash the password with SHA-256 in the browser before sending. On successful authentication, a session cookie (`catscope_session`) is set. All routes and WebSocket connections require a valid session. Failed logins are rate-limited per client address (see Section 4.5). Use `--no-password` to disable authentication
 - When `--bind 0.0.0.0` is used, display a warning in the startup message:
   ```
   WARNING: Binding to 0.0.0.0 - all files in /path/to/top_dir will be accessible from any network host.
@@ -321,6 +321,50 @@ catscope --allowed-host files.example.com
   - `overwrite`: with `os.Rename` over the existing name. The new file keeps the permission bits of a replaced regular file
   - New files get `0666` minus the umask (not the `0600` of `os.CreateTemp`)
 - **Cleanup**: The temporary file is removed on every error, including a client that disconnects in the middle of the body. Temporary files are hidden from `/api/lsdir/`
+
+### 4.5 Login Rate Limit ✅
+
+With password authentication, `POST /login` (body `{"passwordHash": "<hex SHA-256 of the password>"}`) counts failed logins per client address. An address that keeps failing must wait longer and longer before its next attempt. This makes guessing the password from another host (with `--bind 0.0.0.0`, for example) impractical, while the user, who knows the password, can still log in once a wait ends. With `--no-password` there is no limit.
+
+**Counting key**: The IP address of the connection (`RemoteAddr`). `X-Forwarded-For` is not read.
+
+- IPv4 addresses are counted one by one. An IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) counts as its IPv4 address
+- IPv6 addresses are grouped by their /64 prefix (`2001:db8:1:2::/64`), since one host can use any address in its /64. Zones (`%eth0`) are ignored
+- A remote address that is not an IP address is used as it is
+- There is no server-wide limit. Behind SSH port forwarding or a reverse proxy, every client has the same address (`127.0.0.1`), so the user also waits while someone else is guessing there
+
+**Wait**: The first five attempts from an address need no wait. The 5th consecutive failure starts a wait of 1 second, and each further failure doubles it, up to 5 minutes: after failure n (n ≥ 5) the address waits 2^(n−5) seconds, at most 300.
+
+| Consecutive failures | Wait before the next attempt |
+|---|---|
+| 1–4 | None |
+| 5 | 1 s |
+| 6 | 2 s |
+| 7 | 4 s |
+| 13 | 256 s |
+| 14 or more | 300 s (5 minutes) |
+
+At the cap an address can try about 290 passwords a day. The number of free attempts (5), the cap (5 minutes) and the reset time (1 hour, below) are constants; there are no options to change them.
+
+**Responses**:
+
+| Case | Response |
+|---|---|
+| Body that cannot be decoded as JSON | `400` `{"error": "invalid request"}`. Not counted, also during a wait |
+| During a wait | `429 Too Many Requests` with `Retry-After: N` and `{"error": "too many failed login attempts", "retryAfter": N}`. The password is not checked (a correct one also gets 429), and the attempt is neither counted nor extends the wait |
+| Wrong password, failures 1–4 | `401` `{"error": "invalid password"}` |
+| Wrong password, failure 5 or later | `401` with `Retry-After: N` and `{"error": "invalid password", "retryAfter": N}`, where N is the wait this failure starts (1 for the 5th) |
+| Correct password | `200` `{"ok": true}` with the session cookie |
+
+N is a number of seconds: the rest of the wait, rounded up, and at least 1. A JSON body with an empty or missing `passwordHash` is a wrong password. Checking the wait, checking the password and updating the address's count are one step, so many concurrent attempts from one address still get at most five password checks before the wait starts.
+
+**Reset**: The count of an address is cleared when a login from it succeeds, or when its last failure is 1 hour or more old. While someone keeps guessing at the 5-minute cap, an hour without failures never passes, so the count stays.
+
+**Records**: For each address the server keeps, in memory only (lost on restart, like sessions), the number of consecutive failures, the time of the last failure and the time of the next allowed attempt. At most 10,000 addresses are kept (about 1 MB). When a record is added, records whose last failure is 1 hour or more old are dropped, and if 10,000 records are still left, the one with the oldest last failure is dropped.
+
+**Logs**: Each failed login is logged at Info level (`login failed`) with `remote` (the connection's remote address), `key` (the counting key) and `failures` (the consecutive failures). The 5th consecutive failure, which starts the wait, is also logged once at Warn level. A 429 is not logged, since an attacker can cause thousands a second.
+
+**Login page** (`GET /login`): When `POST /login` returns 429, or 401 with a wait (`retryAfter` in the body, or the `Retry-After` header), the page shows `Too many failed attempts. Try again in N s.`, counts N down every second, and disables the Login button (Enter does not submit either). At 0 it clears the message and enables the button again. A 401 without a wait and a 400 show `Invalid password`. A 429 without a wait, which catscope does not send, shows `Too many failed attempts. Try again later.`
 
 ---
 
@@ -802,6 +846,7 @@ GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o catscope-windows-amd64.ex
 - [x] Default binding is `127.0.0.1`
 - [x] Requests whose `Host` is not an IP address, a localhost name, the machine's host name, a `--bind` name or an `--allowed-host` name get `403 Forbidden` on every endpoint
 - [x] WebSocket connections whose `Origin` does not match `Host` are rejected with `403 Forbidden`
+- [x] With a password, the 5th consecutive failed login from an address (IPv6: /64) starts a wait of 1 s that doubles with each failure up to 5 minutes; during the wait `POST /login` returns 429 with `Retry-After` without checking the password, and the login page counts down with the Login button disabled
 
 ### 11.8 File Upload
 

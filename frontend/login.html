@@ -19,8 +19,71 @@
     <script>
     (function() {
         "use strict";
-        document.getElementById("login-form").addEventListener("submit", function(e) {
+        var form = document.getElementById("login-form");
+        var button = form.querySelector("button[type=submit]");
+        var errEl = document.getElementById("login-error");
+        var countdownTimer = null;
+
+        function showError(text) {
+            errEl.textContent = text;
+            errEl.style.display = "block";
+        }
+
+        function clearError() {
+            errEl.textContent = "";
+            errEl.style.display = "none";
+        }
+
+        // retryAfterOf returns the wait in seconds that a login response
+        // asks for, from its JSON "retryAfter" or its Retry-After header,
+        // or 0 when it asks for none.
+        function retryAfterOf(r, body) {
+            var n = NaN;
+            if (body && typeof body.retryAfter === "number") {
+                n = body.retryAfter;
+            } else if (r.headers.has("Retry-After")) {
+                n = Number(r.headers.get("Retry-After"));
+            }
+            return isFinite(n) && n > 0 ? Math.ceil(n) : 0;
+        }
+
+        // startCountdown disables the Login button and counts down the
+        // seconds until the server accepts the next attempt; at 0 it
+        // clears the message and enables the button again.
+        function startCountdown(seconds) {
+            clearTimeout(countdownTimer);
+            var deadline = Date.now() + seconds * 1000;
+            button.disabled = true;
+            function tick() {
+                var ms = deadline - Date.now();
+                if (ms <= 0) {
+                    countdownTimer = null;
+                    clearError();
+                    button.disabled = false;
+                    return;
+                }
+                var left = Math.ceil(ms / 1000);
+                showError("Too many failed attempts. Try again in " + left + " s.");
+                // Tick again when the shown number of seconds changes.
+                countdownTimer = setTimeout(tick, ms - (left - 1) * 1000);
+            }
+            tick();
+        }
+
+        function showFailure(r, body) {
+            var wait = retryAfterOf(r, body);
+            if ((r.status === 429 || r.status === 401) && wait > 0) {
+                startCountdown(wait);
+            } else if (r.status === 429) {
+                showError("Too many failed attempts. Try again later.");
+            } else {
+                showError("Invalid password");
+            }
+        }
+
+        form.addEventListener("submit", function(e) {
             e.preventDefault();
+            if (button.disabled) return;
             var pw = document.getElementById("login-password").value;
             if (!pw) return;
             var encoder = new TextEncoder();
@@ -38,11 +101,13 @@
             }).then(function(r) {
                 if (r.ok) {
                     window.location.href = "/";
-                } else {
-                    var errEl = document.getElementById("login-error");
-                    errEl.textContent = "Invalid password";
-                    errEl.style.display = "block";
+                    return;
                 }
+                return r.json().catch(function() {
+                    return null;
+                }).then(function(body) {
+                    showFailure(r, body);
+                });
             });
         });
     })();
