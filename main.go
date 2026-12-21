@@ -112,7 +112,7 @@ func main() {
 		auth = newAuthState(false, "")
 		fmt.Println("WARNING: Running without password authentication.")
 	} else {
-		passwordHash, err := promptPassword()
+		passwordHash, err := promptPassword(readTerminalPassword, os.Stderr)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)

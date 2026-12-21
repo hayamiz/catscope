@@ -26,6 +26,8 @@ catscope
 
 Open [http://localhost:4567](http://localhost:4567/) in your browser. Files in the current directory will be browsable.
 
+At startup, catscope asks you to choose a password for its login page (skip this with `--no-password`). The password must be at least 8 characters long, contain at least one letter, one digit and one symbol, and use only printable ASCII characters (no spaces or non-ASCII characters); otherwise catscope says which rules are not met and asks again, up to three times.
+
 ### Options
 
 | Option | Short | Default | Description |

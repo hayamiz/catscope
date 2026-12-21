@@ -84,29 +84,141 @@ const passwordPromptText = "New password for the catscope login page: "
 // confirmPasswordPromptText asks for the same password again to confirm it.
 const confirmPasswordPromptText = "Confirm new password: "
 
-func promptPassword() (string, error) {
-	fmt.Fprint(os.Stderr, passwordPromptText)
-	pw1, err := term.ReadPassword(int(os.Stdin.Fd()))
+// Password rules of the startup prompt (see doc/SPEC.md, Section 4.2). The
+// password may contain only printable ASCII characters (0x21-0x7E), so that
+// the bytes typed on the terminal are the bytes the login page hashes,
+// whatever the keyboard layout or input method. It must be at least
+// passwordMinLength characters long and contain a letter, a digit and one of
+// passwordSymbols. There is no option to relax the rules.
+const (
+	// passwordMinLength is the minimum number of characters.
+	passwordMinLength = 8
+	// passwordSymbols lists the characters that count as symbols: the
+	// printable ASCII characters other than letters, digits and space.
+	passwordSymbols = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+	// passwordMaxRounds is the number of rounds the startup prompt allows.
+	// A round is the first prompt and, when its entry passes the checks,
+	// the confirmation prompt.
+	passwordMaxRounds = 3
+)
+
+// Descriptions of the password rules, one per rule, as listed after
+// "password does not meet the requirements:". They never quote the
+// password or any of its characters.
+var (
+	passwordRuleLength  = fmt.Sprintf("at least %d characters", passwordMinLength)
+	passwordRuleLetter  = "at least one letter (A-Z, a-z)"
+	passwordRuleDigit   = "at least one digit (0-9)"
+	passwordRuleSymbol  = "at least one symbol (one of " + passwordSymbols + ")"
+	passwordRuleCharset = "only letters, digits and symbols (no spaces, tabs, control characters or non-ASCII characters)"
+)
+
+// validatePasswordStrength checks pw against the password rules and returns
+// the description of each rule it does not meet, or nil when it meets them
+// all. Length is counted in characters; a byte that is not valid UTF-8
+// counts as one invalid character. The descriptions never contain pw or
+// any of its characters.
+//
+// It is called only by the startup prompt. hashPassword and newAuthState do
+// not check the rules.
+func validatePasswordStrength(pw string) []string {
+	var length int
+	var hasLetter, hasDigit, hasSymbol, hasInvalid bool
+	for _, r := range pw {
+		length++
+		switch {
+		case 'A' <= r && r <= 'Z', 'a' <= r && r <= 'z':
+			hasLetter = true
+		case '0' <= r && r <= '9':
+			hasDigit = true
+		case 0x21 <= r && r <= 0x7E:
+			// Every other printable ASCII character is in passwordSymbols.
+			hasSymbol = true
+		default:
+			// Space, tab and other control characters, DEL, non-ASCII
+			// characters and invalid UTF-8.
+			hasInvalid = true
+		}
+	}
+
+	var unmet []string
+	if length < passwordMinLength {
+		unmet = append(unmet, passwordRuleLength)
+	}
+	if !hasLetter {
+		unmet = append(unmet, passwordRuleLetter)
+	}
+	if !hasDigit {
+		unmet = append(unmet, passwordRuleDigit)
+	}
+	if !hasSymbol {
+		unmet = append(unmet, passwordRuleSymbol)
+	}
+	if hasInvalid {
+		unmet = append(unmet, passwordRuleCharset)
+	}
+	return unmet
+}
+
+// checkNewPassword returns why pw, the entry at the first prompt, cannot be
+// the password, or nil when it can.
+func checkNewPassword(pw []byte) error {
+	if len(pw) == 0 {
+		return errors.New("password cannot be empty")
+	}
+	if unmet := validatePasswordStrength(string(pw)); len(unmet) > 0 {
+		return errors.New("password does not meet the requirements:\n  - " + strings.Join(unmet, "\n  - "))
+	}
+	return nil
+}
+
+// promptPassword asks for a new password at startup and returns its hash.
+// read shows a prompt and reads one entry; main passes
+// readTerminalPassword. Messages about a failed round go to out.
+//
+// One round is: the first prompt, the empty check and the rule check, then
+// (only when those pass) the confirmation prompt and the match check. After
+// a failed round other than the last, the reason is written to out and the
+// next round starts from the first prompt. When the last of
+// passwordMaxRounds rounds fails, its reason is returned as the error. An
+// error from read is not a round: it is returned at once, so a closed or
+// broken input never loops.
+func promptPassword(read func(prompt string) ([]byte, error), out io.Writer) (string, error) {
+	for round := 1; ; round++ {
+		pw, err := read(passwordPromptText)
+		if err != nil {
+			return "", fmt.Errorf("failed to read password: %w", err)
+		}
+		failure := checkNewPassword(pw)
+		if failure == nil {
+			confirm, err := read(confirmPasswordPromptText)
+			if err != nil {
+				return "", fmt.Errorf("failed to read password: %w", err)
+			}
+			if string(pw) == string(confirm) {
+				return hashPassword(string(pw)), nil
+			}
+			failure = errors.New("passwords do not match")
+		}
+		if round >= passwordMaxRounds {
+			return "", failure
+		}
+		// A failed write to stderr cannot be reported anywhere better; the
+		// next prompt is shown all the same.
+		_, _ = fmt.Fprintln(out, failure)
+	}
+}
+
+// readTerminalPassword writes prompt to stderr and reads one line from the
+// terminal on stdin without echoing it. It fails when stdin is not a
+// terminal. On a terminal, term.ReadPassword ignores Ctrl-D (end of input)
+// and keeps reading.
+func readTerminalPassword(prompt string) ([]byte, error) {
+	fmt.Fprint(os.Stderr, prompt)
+	pw, err := term.ReadPassword(int(os.Stdin.Fd()))
+	// The Enter key is not echoed either: end the prompt line.
 	fmt.Fprintln(os.Stderr)
-	if err != nil {
-		return "", fmt.Errorf("failed to read password: %w", err)
-	}
-	if len(pw1) == 0 {
-		return "", fmt.Errorf("password cannot be empty")
-	}
-
-	fmt.Fprint(os.Stderr, confirmPasswordPromptText)
-	pw2, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(os.Stderr)
-	if err != nil {
-		return "", fmt.Errorf("failed to read password: %w", err)
-	}
-
-	if string(pw1) != string(pw2) {
-		return "", fmt.Errorf("passwords do not match")
-	}
-
-	return hashPassword(string(pw1)), nil
+	return pw, err
 }
 
 // uploadPromptText is the question asked after the password prompt when
