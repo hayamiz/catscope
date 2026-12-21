@@ -362,7 +362,9 @@ func TestHostCheckMiddleware_StatusCodes(t *testing.T) {
 }
 
 func TestHostCheckMiddleware_POSTLogin(t *testing.T) {
-	// DNS rebinding must not reach POST /login, which has no rate limit.
+	// DNS rebinding must not reach POST /login. A rebound page would try
+	// passwords from the viewer's browser, whose address the login rate
+	// limit cannot tell apart from the viewer's own logins.
 	auth := newAuthState(true, hashPassword("secret"))
 	_, handler := setupTestHandler(t, auth, newHostAllowlist())
 

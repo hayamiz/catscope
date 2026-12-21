@@ -972,6 +972,13 @@ body {
     background: #006a8e;
 }
 
+/* Disabled while a login rate-limit wait counts down. */
+#login-form button:disabled {
+    background: #008CBA;
+    opacity: 0.45;
+    cursor: default;
+}
+
 #login-error {
     color: #d9534f;
     margin-bottom: 10px;
