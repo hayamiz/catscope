@@ -67,7 +67,7 @@ The last line is `Upload: enabled` or `Upload: disabled` (see Section 2.5).
 File upload (Section 3.6, Section 7.8) is disabled by default. It is enabled in one of two ways:
 
 - `--allow-upload` is given. No question is asked.
-- After the password prompt (`New password for the catscope login page:` and `Confirm new password:`), the server asks `Enable file upload? [y/N]: ` on stderr and reads one line from stdin. Only `y` or `yes` (case-insensitive, surrounding whitespace ignored) enable upload; any other answer, an empty line or the end of input disables it. The question is asked only when the password is entered, which always happens on a terminal.
+- After the password prompt (`New password for the catscope login page:` and `Confirm new password:`; see Section 4.2), the server asks `Enable file upload? [y/N]: ` on stderr and reads one line from stdin. Only `y` or `yes` (case-insensitive, surrounding whitespace ignored) enable upload; any other answer, an empty line or the end of input disables it. The question is asked only after a password has been accepted, which always happens on a terminal.
 
 With `--no-password`, upload is always disabled: anyone who can reach the server could otherwise write files.
 
@@ -75,6 +75,8 @@ With `--no-password`, upload is always disabled: anyone who can reach the server
 
 - `--no-password` together with `--allow-upload`: `Error: --allow-upload cannot be used with --no-password`
 - A `--max-upload-size` value that cannot be read
+
+The password prompt that follows does not stop the server at the first mistake. An empty password, a password that breaks the password rules (at least 8 printable ASCII characters, including a letter, a digit and a symbol) or a confirmation that does not match makes it ask again, for at most three rounds; only a failed third round exits with status 1. A password that cannot be read exits with status 1 at once. See Section 4.2.
 
 **`--max-upload-size` values**: A plain number is a number of bytes. The suffixes `K`/`KB`, `M`/`MB` and `G`/`GB` (case-insensitive) multiply by 1024, 1024² and 1024³ (`500MB` = 524,288,000 bytes). `0` means no limit. Negative numbers, fractions (`1.5GB`) and other units are errors. The limit applies to each file and is separate from the 10 MB limit of `/render/`.
 
@@ -264,7 +266,17 @@ No `OPTIONS` (CORS preflight) handling exists, so the endpoint answers `405 Meth
 ### 4.2 Security Policy ✅
 
 - **Default Bind**: `127.0.0.1` (localhost only)
-- **Authentication**: Password-based authentication is enabled by default. On startup, the server prompts on stderr for a new password with `New password for the catscope login page: ` and asks for it again with `Confirm new password: ` (echo disabled for both). This password is chosen for the run and is entered on the browser's login page; it is not the password of an account on the server. The password is SHA-256 hashed and stored in memory. Clients hash the password with SHA-256 in the browser before sending. On successful authentication, a session cookie (`catscope_session`) is set. All routes and WebSocket connections require a valid session. Failed logins are rate-limited per client address (see Section 4.5). Use `--no-password` to disable authentication
+- **Authentication**: Password-based authentication is enabled by default. On startup, the server prompts on stderr for a new password with `New password for the catscope login page: ` and asks for it again with `Confirm new password: ` (echo disabled for both; see the password rules and re-prompting below). This password is chosen for the run and is entered on the browser's login page; it is not the password of an account on the server. The password is SHA-256 hashed and stored in memory. Clients hash the password with SHA-256 in the browser before sending. On successful authentication, a session cookie (`catscope_session`) is set. All routes and WebSocket connections require a valid session. Failed logins are rate-limited per client address (see Section 4.5). Use `--no-password` to disable authentication
+- **Password rules**: The password may contain only printable ASCII characters (0x21–0x7E): the letters `A`–`Z` and `a`–`z`, the digits `0`–`9` and the 32 symbols `` !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~ ``. It must be at least 8 characters long and contain at least one letter, one digit and one symbol. Spaces, tabs, other control characters (including DEL, 0x7F) and non-ASCII characters (Japanese, full-width characters and so on) are not allowed. Keeping to ASCII makes the terminal and the login page, which hashes the UTF-8 bytes of what is typed, see the same bytes whatever the keyboard layout or input method. The rules are checked only at the startup prompt, and they are shown only when an entry breaks them (nothing is printed before the first prompt). There is no option to relax them; use `--no-password` to run without authentication
+- **Re-prompting**: One round is the first prompt, the empty check, the rule check, then the confirmation prompt and the match check. An empty entry (`password cannot be empty`) or one that breaks a rule ends the round without the confirmation prompt; a confirmation that differs ends it with `passwords do not match`. A rule failure lists each unmet rule on its own line, in this order: `at least 8 characters`, `at least one letter (A-Z, a-z)`, `at least one digit (0-9)`, `at least one symbol (one of ...)` with the 32 symbols, and `only letters, digits and symbols (no spaces, tabs, control characters or non-ASCII characters)`. The lines never quote the entry. For example:
+  ```
+  New password for the catscope login page:
+  password does not meet the requirements:
+    - at least one digit (0-9)
+    - at least one symbol (one of !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~)
+  New password for the catscope login page:
+  ```
+  After a failed first or second round, the reason is printed on stderr (without `Error:`) and the next round starts from the first prompt. When the third round fails, the server prints `Error: <reason>` and exits with status 1. If the password cannot be read (for example, stdin is not a terminal), the server prints `Error: failed to read password: ...` and exits with status 1 at once; this is not counted as a round
 - When `--bind 0.0.0.0` is used, display a warning in the startup message:
   ```
   WARNING: Binding to 0.0.0.0 - all files in /path/to/top_dir will be accessible from any network host.
@@ -846,6 +858,7 @@ GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o catscope-windows-amd64.ex
 - [x] Default binding is `127.0.0.1`
 - [x] Requests whose `Host` is not an IP address, a localhost name, the machine's host name, a `--bind` name or an `--allowed-host` name get `403 Forbidden` on every endpoint
 - [x] WebSocket connections whose `Origin` does not match `Host` are rejected with `403 Forbidden`
+- [x] The startup password must be at least 8 printable ASCII characters including a letter, a digit and a symbol (no spaces, control characters or non-ASCII characters); an empty or rule-breaking entry, or a confirmation that does not match, prints the reason and asks again from the first prompt, the third failed round exits with status 1, and a password that cannot be read exits with status 1 at once
 - [x] With a password, the 5th consecutive failed login from an address (IPv6: /64) starts a wait of 1 s that doubles with each failure up to 5 minutes; during the wait `POST /login` returns 429 with `Retry-After` without checking the password, and the login page counts down with the Login button disabled
 
 ### 11.8 File Upload

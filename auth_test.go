@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +24,281 @@ func TestHashPassword(t *testing.T) {
 	expected := "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 	if hash != expected {
 		t.Errorf("expected %s, got %s", expected, hash)
+	}
+}
+
+func TestValidatePasswordStrength(t *testing.T) {
+	length, letter, digit := passwordRuleLength, passwordRuleLetter, passwordRuleDigit
+	symbol, charset := passwordRuleSymbol, passwordRuleCharset
+	tests := []struct {
+		name string
+		pw   string
+		want []string
+	}{
+		{"letters, digits and symbols", "abcd12!?", nil},
+		{"upper-case letters", "ABCD12!?", nil},
+		{"e2e upload server password", "catscope-e2e-Passw0rd", nil},
+		{"one of each kind", "a1!bbbbb", nil},
+		{"long", strings.Repeat("aZ9~", 64), nil},
+		{"7 characters", "abc12!?", []string{length}},
+		{"8 characters", "abc123!?", nil},
+		{"empty", "", []string{length, letter, digit, symbol}},
+		{"single letter", "a", []string{length, digit, symbol}},
+		{"no letter", "1234!?#$", []string{letter}},
+		{"no digit", "abcd!?#$", []string{digit}},
+		{"no symbol", "abcd1234", []string{symbol}},
+		{"letters only", "abcdefgh", []string{digit, symbol}},
+		{"digits only", "12345678", []string{letter, symbol}},
+		{"symbols only", "!?#$%&()", []string{letter, digit}},
+		{"short symbols only", "!?", []string{length, letter, digit}},
+		// A space is not a symbol and not allowed.
+		{"space", "abcd 12!?", []string{charset}},
+		{"space as the only symbol", "abcd 1234", []string{symbol, charset}},
+		{"leading space", " abcd12!?", []string{charset}},
+		{"trailing space", "abcd12!? ", []string{charset}},
+		{"tab", "abcd\t12!?", []string{charset}},
+		{"carriage return", "abcd\r12!?", []string{charset}},
+		{"newline", "abcd\n12!?", []string{charset}},
+		{"NUL", "abcd\x0012!?", []string{charset}},
+		{"escape", "abcd\x1b12!?", []string{charset}},
+		{"DEL", "abcd\x7f12!?", []string{charset}},
+		{"Japanese with ASCII", "abパス12!?", []string{charset}},
+		{"Japanese only", "パスワード", []string{length, letter, digit, symbol, charset}},
+		// Length counts characters, not bytes: 7 characters, 13 bytes.
+		{"7 characters with non-ASCII", "ab1!あいう", []string{length, charset}},
+		{"full-width digit", "abcd１!?x", []string{digit, charset}},
+		{"full-width letter", "ａ1234!?#", []string{letter, charset}},
+		{"full-width symbol", "abcd12！x", []string{symbol, charset}},
+		{"full-width space", "abcd12!?\u3000", []string{charset}},
+		{"no-break space", "abcd\u00a012!?", []string{charset}},
+		{"Latin-1 letter", "abcdé12!?", []string{charset}},
+		{"invalid UTF-8", "abcd\xff12!?", []string{charset}},
+	}
+	rules := []string{length, letter, digit, symbol, charset}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := validatePasswordStrength(tt.pw)
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("validatePasswordStrength(%q) = %q, want %q", tt.pw, got, tt.want)
+			}
+			// The descriptions are the fixed rule texts, so they cannot
+			// quote the password. Very short passwords can occur in
+			// them by chance ("a" in "at least").
+			for _, msg := range got {
+				if !slices.Contains(rules, msg) {
+					t.Errorf("unexpected description %q", msg)
+				}
+				if len(tt.pw) >= 4 && strings.Contains(msg, tt.pw) {
+					t.Errorf("description %q contains the password", msg)
+				}
+			}
+		})
+	}
+}
+
+func TestValidatePasswordStrength_Characters(t *testing.T) {
+	// The 32 symbols are exactly the printable ASCII characters other than
+	// letters, digits and space.
+	if len(passwordSymbols) != 32 {
+		t.Errorf("passwordSymbols has %d characters, want 32", len(passwordSymbols))
+	}
+	for c := byte(0x21); c <= 0x7E; c++ {
+		isAlnum := ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9')
+		if in := strings.IndexByte(passwordSymbols, c) >= 0; in == isAlnum {
+			t.Errorf("%q: in passwordSymbols = %v, letter or digit = %v", c, in, isAlnum)
+		}
+	}
+
+	// Every symbol counts as the symbol of an otherwise valid password.
+	for _, c := range passwordSymbols {
+		pw := "abcd1234" + string(c)
+		if got := validatePasswordStrength(pw); got != nil {
+			t.Errorf("symbol %q: got %q, want nil", c, got)
+		}
+	}
+
+	// Every character outside 0x21-0x7E is rejected, also when the password
+	// meets all other rules: ASCII control characters, space, DEL, the
+	// characters U+0080-U+00FF and raw bytes 0x80-0xFF (invalid UTF-8).
+	var invalid []string
+	for c := 0; c <= 0x20; c++ {
+		invalid = append(invalid, string(rune(c)))
+	}
+	for c := 0x7F; c <= 0xFF; c++ {
+		invalid = append(invalid, string(rune(c)), string([]byte{byte(c)}))
+	}
+	for _, s := range invalid {
+		pw := "abcd12!?" + s
+		if got := validatePasswordStrength(pw); !slices.Equal(got, []string{passwordRuleCharset}) {
+			t.Errorf("%q: got %q, want only %q", s, got, passwordRuleCharset)
+		}
+	}
+
+	// The descriptions themselves are plain printable ASCII.
+	for _, msg := range []string{passwordRuleLength, passwordRuleLetter, passwordRuleDigit, passwordRuleSymbol, passwordRuleCharset} {
+		for i := 0; i < len(msg); i++ {
+			if msg[i] < 0x20 || msg[i] > 0x7E {
+				t.Errorf("description %q has byte %#x", msg, msg[i])
+			}
+		}
+	}
+	if !strings.Contains(passwordRuleSymbol, passwordSymbols) {
+		t.Errorf("symbol rule %q does not list the symbols", passwordRuleSymbol)
+	}
+}
+
+// passwordEntry is one answer of fakePasswordReader: the typed text, or a
+// read error.
+type passwordEntry struct {
+	text string
+	err  error
+}
+
+// fakePasswordReader stands in for the terminal in promptPassword. It
+// returns its entries in order and records the prompts it is given.
+type fakePasswordReader struct {
+	t       *testing.T
+	entries []passwordEntry
+	prompts []string
+}
+
+func (f *fakePasswordReader) read(prompt string) ([]byte, error) {
+	f.t.Helper()
+	f.prompts = append(f.prompts, prompt)
+	n := len(f.prompts)
+	if n > len(f.entries) {
+		f.t.Errorf("unexpected read %d with prompt %q", n, prompt)
+		return nil, io.EOF
+	}
+	e := f.entries[n-1]
+	if e.err != nil {
+		return nil, e.err
+	}
+	return []byte(e.text), nil
+}
+
+func TestPromptPassword(t *testing.T) {
+	const (
+		good  = "catscope-e2e-Passw0rd"
+		other = "Catscope-e2e-Passw0rd"
+		weak  = "hunter22" // no symbol
+		short = "aB1!"
+	)
+	p, c := passwordPromptText, confirmPasswordPromptText
+	errBroken := errors.New("broken terminal")
+	emptyMsg := "password cannot be empty"
+	mismatchMsg := "passwords do not match"
+	weakMsg := "password does not meet the requirements:\n  - " + passwordRuleSymbol
+	shortMsg := "password does not meet the requirements:\n  - " + passwordRuleLength
+	invalidMsg := "password does not meet the requirements:\n  - " + passwordRuleCharset
+	e := func(texts ...string) []passwordEntry {
+		var entries []passwordEntry
+		for _, s := range texts {
+			entries = append(entries, passwordEntry{text: s})
+		}
+		return entries
+	}
+	readErr := func(err error) []passwordEntry { return []passwordEntry{{err: err}} }
+	join := func(parts ...[]passwordEntry) []passwordEntry { return slices.Concat(parts...) }
+
+	tests := []struct {
+		name        string
+		entries     []passwordEntry
+		wantPrompts []string
+		want        string // the accepted password; "" when an error is expected
+		wantErr     string
+		wantErrIs   error
+		wantOut     string
+	}{
+		{"valid in the first round", e(good, good), []string{p, c}, good, "", nil, ""},
+		{"weak, then valid", e(weak, good, good), []string{p, p, c}, good, "", nil, weakMsg + "\n"},
+		{"too short, then valid", e(short, good, good), []string{p, p, c}, good, "", nil, shortMsg + "\n"},
+		{"invalid character, then valid", e("abcd 12!?", good, good), []string{p, p, c}, good, "", nil, invalidMsg + "\n"},
+		{"empty, then valid", e("", good, good), []string{p, p, c}, good, "", nil, emptyMsg + "\n"},
+		{"mismatch, then valid", e(good, other, good, good), []string{p, c, p, c}, good, "", nil, mismatchMsg + "\n"},
+		{"valid in the third round", e("", weak, good, good), []string{p, p, p, c}, good, "", nil, emptyMsg + "\n" + weakMsg + "\n"},
+		{"mismatch twice, then valid", e(good, other, good, other, good, good), []string{p, c, p, c, p, c}, good, "", nil, mismatchMsg + "\n" + mismatchMsg + "\n"},
+		{"another password in the second round", e(weak, other, other), []string{p, p, c}, other, "", nil, weakMsg + "\n"},
+		// Three failed rounds: the third reason is returned, not written,
+		// and the entries after them are never read.
+		{"three weak entries", e(weak, weak, weak, good, good), []string{p, p, p}, "", weakMsg, nil, weakMsg + "\n" + weakMsg + "\n"},
+		{"three empty entries", e("", "", "", good, good), []string{p, p, p}, "", emptyMsg, nil, emptyMsg + "\n" + emptyMsg + "\n"},
+		{"three mismatches", e(good, other, good, other, good, other, good, good), []string{p, c, p, c, p, c}, "", mismatchMsg, nil, mismatchMsg + "\n" + mismatchMsg + "\n"},
+		{"empty, weak, mismatch", e("", weak, good, other, good, good), []string{p, p, p, c}, "", mismatchMsg, nil, emptyMsg + "\n" + weakMsg + "\n"},
+		{"mismatch, empty, weak", e(good, other, "", weak, good, good), []string{p, c, p, p}, "", weakMsg, nil, mismatchMsg + "\n" + emptyMsg + "\n"},
+		{"confirmation with a trailing space", e(good, good+" ", good, good), []string{p, c, p, c}, good, "", nil, mismatchMsg + "\n"},
+		// A read error is not a round: it ends the prompt at once.
+		{"read error at the first prompt", join(readErr(errBroken), e(good, good)), []string{p}, "", "failed to read password: broken terminal", errBroken, ""},
+		{"read error at the confirmation", join(e(good), readErr(errBroken), e(good, good)), []string{p, c}, "", "failed to read password: broken terminal", errBroken, ""},
+		{"read error after a failed round", join(e(weak), readErr(errBroken), e(good, good)), []string{p, p}, "", "failed to read password: broken terminal", errBroken, weakMsg + "\n"},
+		{"end of input after two failed rounds", join(e("", weak), readErr(io.EOF), e(good, good)), []string{p, p, p}, "", "failed to read password: EOF", io.EOF, emptyMsg + "\n" + weakMsg + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakePasswordReader{t: t, entries: tt.entries}
+			var out bytes.Buffer
+			got, err := promptPassword(f.read, &out)
+
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if want := hashPassword(tt.want); got != want {
+					t.Errorf("got %q, want hashPassword(%q) = %q", got, tt.want, want)
+				}
+			} else {
+				if err == nil {
+					t.Fatalf("expected error %q, got hash %q", tt.wantErr, got)
+				}
+				if err.Error() != tt.wantErr {
+					t.Errorf("error = %q, want %q", err.Error(), tt.wantErr)
+				}
+				if tt.wantErrIs != nil && !errors.Is(err, tt.wantErrIs) {
+					t.Errorf("error %v does not wrap %v", err, tt.wantErrIs)
+				}
+				if got != "" {
+					t.Errorf("got %q with an error, want \"\"", got)
+				}
+			}
+			if !slices.Equal(f.prompts, tt.wantPrompts) {
+				t.Errorf("prompts = %q, want %q", f.prompts, tt.wantPrompts)
+			}
+			if out.String() != tt.wantOut {
+				t.Errorf("out = %q, want %q", out.String(), tt.wantOut)
+			}
+			// Neither the messages nor the error quote an entry.
+			for _, entry := range tt.entries {
+				if len(entry.text) < 4 {
+					continue
+				}
+				if strings.Contains(out.String(), entry.text) {
+					t.Errorf("out %q contains the entry %q", out.String(), entry.text)
+				}
+				if err != nil && strings.Contains(err.Error(), entry.text) {
+					t.Errorf("error %q contains the entry %q", err.Error(), entry.text)
+				}
+			}
+		})
+	}
+}
+
+func TestPromptPassword_ManyUnmetRules(t *testing.T) {
+	// Each unmet rule is listed on its own line, in the order of the rules.
+	f := &fakePasswordReader{t: t, entries: []passwordEntry{{text: "x"}, {text: "x"}, {text: "x"}}}
+	var out bytes.Buffer
+	_, err := promptPassword(f.read, &out)
+	want := "password does not meet the requirements:\n" +
+		"  - " + passwordRuleLength + "\n" +
+		"  - " + passwordRuleDigit + "\n" +
+		"  - " + passwordRuleSymbol
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
+	}
+	if out.String() != want+"\n"+want+"\n" {
+		t.Errorf("out = %q", out.String())
+	}
+	if !strings.Contains(want, `!"#$%&'()*+,-./:;<=>?@[\]^_`+"`{|}~") {
+		t.Errorf("the symbol line does not list the 32 symbols: %q", want)
 	}
 }
 
