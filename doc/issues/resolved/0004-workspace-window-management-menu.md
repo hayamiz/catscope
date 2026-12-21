@@ -1,6 +1,5 @@
 ---
-id: "0004"
-title: "Add workspace-level window management menu in header"
+title: ヘッダにワークスペース単位のウィンドウ管理メニューを追加する
 type: feature
 priority: medium
 status: resolved
@@ -10,67 +9,64 @@ updated: 2026-04-18
 
 ## Description
 
-Add a workspace-level menu to the `div#header` area that provides bulk operations on all open file windows. The initial set of features should include:
+`div#header`の領域に、開いているすべてのファイルウィンドウに対する一括操作を提供する、ワークスペース単位のメニューを追加する。最初に含める機能は次のとおりである。
 
-1. **Close all windows** — Close every open file window at once.
-2. **Tile windows** — Automatically arrange all open windows in a tiled layout that fills the available viewport area (grid-based).
+1. **すべてのウィンドウを閉じる**：開いているファイルウィンドウをすべて一度に閉じる。
+2. **ウィンドウを並べて表示する（タイル）**：開いているすべてのウィンドウを、表示領域を埋めるように（グリッド状に）自動で並べる。
 
-### Additional features to consider
+### 追加を検討する機能
 
-The following are candidates for inclusion in the menu (to be discussed and prioritized):
+次の機能はメニューに含める候補である（議論して優先順位を決める）。
 
-- **Cascade windows** — Arrange windows in a cascading (stacked, offset) layout.
-- **Minimize all / Restore all** — Collapse all windows to a minimal state and restore them.
-- **List open windows** — Show a list of currently open windows for quick navigation (click to bring to front).
-- **Save / Restore layout** — Persist the current window arrangement and restore it later.
-- **Stack windows** — Arrange all windows into a single tabbed stack.
+- **ウィンドウをカスケード表示する**：ウィンドウを、重ねて少しずつずらした配置にする。
+- **すべて最小化／元に戻す**：すべてのウィンドウを最小の状態に畳み、元に戻す。
+- **開いているウィンドウの一覧**：開いているウィンドウの一覧を表示し、素早く移動できるようにする（クリックで最前面に出す）。
+- **レイアウトの保存／復元**：現在のウィンドウ配置を保存し、後で復元する。
+- **ウィンドウを重ねてまとめる**：すべてのウィンドウを、タブ付きの1つの束にまとめる。
 
-## Context
+### 背景
 
-Currently there is no way to perform bulk operations on open windows. When many file windows are open, users must close or rearrange them one by one, which is tedious. A workspace menu in the header provides a natural, discoverable location for these global actions.
+現在は、ウィンドウに対する一括操作ができない。ファイルウィンドウを多く開いていると、閉じたり並べ替えたりを1つずつ行う必要があり、手間がかかる。ヘッダのワークスペースメニューは、こうした全体向けの操作を置く自然で見つけやすい場所である。
 
-### Design considerations
+### 設計上の考慮点
 
-- The menu should be placed in the existing `div#header` element, visually consistent with the current header style.
-- Menu items should be clearly labeled with icons or text.
-- Tile layout algorithm should handle varying numbers of windows gracefully (e.g., 1 window = full area, 2 = side-by-side, 3+ = grid).
-- The exact set of menu items beyond "Close all" and "Tile" is TBD — start with these two and expand based on user feedback.
-
-## Implementation Notes
-
-### "Close All" — mechanical, straightforward
-Loop through `WindowManager.windows[]` and call `close()` on each.
-
-### "Tile Windows" — requires algorithm choice
-
-**Option A (Recommended): Balanced Grid**
-- `rows = ceil(sqrt(n))`, `cols = ceil(n / rows)`
-- Each window sized to `viewportWidth / cols` × `viewportHeight / rows`
-- Simple, predictable, scales to any N
-
-**Option B: Row-by-row packing**
-- Fit windows per row based on min-width constraint, more efficient but complex
-
-### Resolved decision points
-
-1. **Tiling algorithm** — balanced grid (`rows = ceil(sqrt(n))`, `cols = ceil(n / rows)`)
-2. **MVP scope** — close all + tile only
-3. **Menu UI** — icon only, hover shows operation description tooltip
-4. **Resize on tile** — yes, windows are resized to fit grid cells
+- メニューは既存の`div#header`要素に置き、現在のヘッダの見た目と揃える。
+- メニュー項目には、アイコンやテキストで分かりやすいラベルを付ける。
+- タイルのレイアウトのアルゴリズムは、ウィンドウの数が変わっても無理なく扱えるようにする（1つなら全領域、2つなら左右に並べる、3つ以上ならグリッド）。
+- 「すべて閉じる」と「タイル」以外のメニュー項目は未定とし、まずこの2つから始めて、利用者の反応に応じて拡張する。
 
 ## Triage
 
-- **Complexity**: medium
-- **Mechanical fix**: yes
-- **Requires user decision**: no
-- **Analysis**: All design decisions are resolved. The implementation breaks down into four well-defined tasks:
-  1. **Add two icon buttons to `div#header`** in `frontend/index.html`. The header is already a flex row (`display: flex; align-items: center`). Buttons should be inserted after the version span and before the logout button (which uses `margin-left: auto` to right-align). New SVG icon files (or inline SVGs) are needed for "close all" and "tile" actions. Style them consistently with the existing `.btn` pattern used in title bars.
-  2. **Implement `WindowManager.closeAll()`** in `frontend/js/app.js`. Iterate `WindowManager.windows[]` in reverse (since `close()` calls `remove()` which splices the array) and call `close()` on each. The existing `close()` method already handles unwatch, DOM removal, and array cleanup.
-  3. **Implement `WindowManager.tileWindows()`** in `frontend/js/app.js`. Algorithm: `rows = Math.ceil(Math.sqrt(n))`, `cols = Math.ceil(n / rows)`. Compute cell size from `document.getElementById("main")` dimensions (offsetWidth / offsetHeight). Set each window's `style.left`, `style.top`, `style.width`, `style.height` accordingly. Handle edge case of 0 windows (no-op).
-  4. **Add header button styles** to `frontend/css/style.css`. Keep consistent with existing color palette (white icons on #008CBA background, hover effect).
-  No spec changes are needed beyond adding the buttons to the Section 7.2 page structure description and a new subsection for workspace operations. Estimated effort: small-to-medium, all patterns exist in the codebase.
-- **Triaged on**: 2026-04-18
+- Complexity: medium
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: 設計上の判断はすべて解決済みである。実装は、明確に定まった次の4つの作業に分けられる。(1) `frontend/index.html`の`div#header`に、アイコンボタンを2つ追加する。ヘッダはすでにflexの行（`display: flex; align-items: center`）である。ボタンはバージョンのspanの後、ログアウトボタン（右寄せに`margin-left: auto`を使う）の前に挿入する。「すべて閉じる」と「タイル」の操作用に、新しいSVGアイコンファイル（またはインラインSVG）が必要である。スタイルは、タイトルバーで使われている既存の`.btn`のパターンに合わせる。(2) `frontend/js/app.js`に`WindowManager.closeAll()`を実装する。`close()`が`remove()`を呼び、配列からspliceされるため、`WindowManager.windows[]`を逆順に反復して各ウィンドウの`close()`を呼ぶ。既存の`close()`メソッドが、監視の解除、DOMの削除、配列の整理をすでに処理している。(3) `frontend/js/app.js`に`WindowManager.tileWindows()`を実装する。アルゴリズムは`rows = Math.ceil(Math.sqrt(n))`、`cols = Math.ceil(n / rows)`とする。セルの大きさは`document.getElementById("main")`の寸法（offsetWidth／offsetHeight）から求め、各ウィンドウの`style.left`、`style.top`、`style.width`、`style.height`を設定する。ウィンドウが0個の場合は何もしない。(4) `frontend/css/style.css`にヘッダのボタンのスタイルを追加する。既存の配色（#008CBAの背景に白いアイコン、ホバー時の効果）と揃える。仕様の変更は、SPECの7.2節のページ構成の記述にボタンを加えることと、ワークスペース操作の新しい小節を加えることだけでよい。見積もりの工数は小〜中で、必要なパターンはすべてコードベースにある。（2026-04-18時点のトリアージ）
+
+## Implementation Notes
+
+### 「すべて閉じる」：機械的で単純
+
+`WindowManager.windows[]`を巡回し、各要素の`close()`を呼ぶ。
+
+### 「タイル」：アルゴリズムの選択が必要
+
+**案A（推奨）：均等なグリッド**
+
+- `rows = ceil(sqrt(n))`、`cols = ceil(n / rows)`
+- 各ウィンドウの大きさは、`viewportWidth / cols`×`viewportHeight / rows`にする
+- 単純で予測しやすく、どんなnにも対応できる
+
+**案B：行ごとの詰め込み**
+
+- 最小幅の制約に基づいて1行に入るウィンドウ数を決める。効率は良いが複雑になる
+
+### 解決済みの決定事項
+
+1. **タイルのアルゴリズム**：均等なグリッド（`rows = ceil(sqrt(n))`、`cols = ceil(n / rows)`）
+2. **MVPの範囲**：すべて閉じる、およびタイルのみ
+3. **メニューのUI**：アイコンのみとし、ホバーで操作の説明をツールチップで表示する
+4. **タイル時のリサイズ**：行う（ウィンドウをグリッドのセルに合わせてリサイズする）
 
 ## Resolution
 
-Added `closeAll()` and `tileWindows()` methods to WindowManager in `app.js`. `tileWindows` uses balanced grid algorithm: `rows = ceil(sqrt(n))`, `cols = ceil(n / rows)`, sizing windows to fill `#main`. Added two header buttons (`#tile-btn`, `#close-all-btn`) using the `.header-btn` style class (consistent with #0007 grid-snap button). Wired click handlers in DOMContentLoaded.
+`app.js`のWindowManagerに`closeAll()`メソッドと`tileWindows()`メソッドを追加した。`tileWindows`は均等なグリッドのアルゴリズム（`rows = ceil(sqrt(n))`、`cols = ceil(n / rows)`）を使い、`#main`を埋めるようにウィンドウの大きさを決める。ヘッダのボタンを2つ（`#tile-btn`、`#close-all-btn`）追加し、`.header-btn`スタイルクラス（#0007のグリッドスナップのボタンと揃えたもの）を使った。クリックのハンドラはDOMContentLoadedで結び付けた。

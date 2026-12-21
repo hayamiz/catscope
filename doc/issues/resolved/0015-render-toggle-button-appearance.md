@@ -1,6 +1,5 @@
 ---
-id: "0015"
-title: "Render toggle button is hard to read and wraps across lines"
+title: 描画トグルボタンが読み取りにくく、複数行に折り返される
 type: enhancement
 priority: medium
 status: resolved
@@ -10,76 +9,77 @@ updated: 2026-04-18
 
 ## Description
 
-The render toggle button in the preview window title bar currently displays `{ }` as its label. This has two problems:
+プレビューウィンドウのタイトルバーにある描画トグルボタンは、現在ラベルとして`{ }`を表示している。これには2つの問題がある。
 
-1. **Hard to understand** — The `{ }` text does not clearly communicate "toggle between raw and pretty-printed view" to users unfamiliar with the convention.
-2. **Line wrapping** — The button is narrow, and the text wraps between `{` and `}`, resulting in a broken two-line layout.
+1. **意味が分かりにくい**：この表記に慣れていないユーザーには、`{ }`が「生表示とpretty-print表示の切り替え」を表すと伝わらない。
+2. **折り返し**：ボタンの幅が狭く、`{`と`}`の間でテキストが折り返されて、2行に崩れたレイアウトになる。
 
-Relevant code: `frontend/js/app.js:254` sets `textContent = "{ }"`, styled in `frontend/css/style.css:287` at 11px monospace font.
+関係するコード：`frontend/js/app.js:254`で`textContent = "{ }"`を設定しており、`frontend/css/style.css:287`で11pxの等幅フォントのスタイルを指定している。
 
-## Context
+### 背景
 
-Introduced in #0003 (raw/pretty toggle switch). The button sits in the `.preview-titlebar` alongside copy and close buttons, which use SVG icons. The `{ }` text button is visually inconsistent with its icon-based neighbors.
-
-## Design Candidates
-
-The following options should be considered. Each has trade-offs in clarity, visual consistency, and implementation effort.
-
-### Option A: SVG icon — `</>` code brackets
-
-Use a custom SVG icon depicting `</>` (the widely-recognized "code/source" symbol). The active state could show a document/eye icon, or the same icon with a highlight.
-
-- **Pros**: Universally recognized as "source code"; consistent with the existing icon-based buttons; no wrapping issues.
-- **Cons**: Requires creating or sourcing a new SVG asset.
-
-### Option B: SVG icon — eye / eye-off
-
-Use an eye icon (pretty/rendered view) that changes to eye-with-slash (raw view) on toggle, or vice versa.
-
-- **Pros**: Intuitive "view" metaphor; clearly communicates state change.
-- **Cons**: Two SVG states needed; "eye" may be confused with visibility rather than formatting.
-
-### Option C: Text label — "Raw" / "Pretty"
-
-Replace the symbolic text with explicit labels. Show "Pretty" when in raw mode (click to switch to pretty), or "Raw" when in pretty mode.
-
-- **Pros**: Most explicit; no ambiguity about what clicking does.
-- **Cons**: Takes more horizontal space; English-specific.
-
-### Option D: Unicode icon — single-character symbol
-
-Use a single Unicode character that won't wrap, such as `✦` (pretty) / plain text indicator, or `⟨⟩` as a single non-breaking unit.
-
-- **Pros**: Minimal change; no new assets needed; no wrapping.
-- **Cons**: Meaning may still be unclear; font rendering varies across platforms.
-
-### Option E: Two-state icon button with tooltip
-
-Use a pair of icons (e.g., Option A or B) where the icon changes depending on the current state, combined with an informative tooltip (`title` attribute) like "Switch to pretty view" / "Switch to raw view".
-
-- **Pros**: Combines visual clarity with discoverability; tooltip eliminates ambiguity.
-- **Cons**: Requires two SVG assets and state-dependent rendering.
-
-## Recommendation
-
-Options A or E provide the best balance of clarity and visual consistency with the existing UI. The final choice is left to the user.
+#0003（生表示とpretty-printの切り替えスイッチ）で導入された。このボタンは`.preview-titlebar`の中でコピーボタンや閉じるボタンと並んでおり、それらはSVGアイコンを使っている。テキストの`{ }`ボタンは、アイコンを使う隣のボタンと見た目が揃っていない。
 
 ## Triage
 
-- **Complexity**: low
-- **Mechanical fix**: yes (user chose Option A)
-- **Requires user decision**: no (resolved — Option A selected)
-- **Analysis**: The `{ }` text button wraps because `.render-toggle` lacks `white-space: nowrap` and is constrained to 20px width. User selected Option A: replace with an SVG `</>` code brackets icon, consistent with the existing icon-based copy and close buttons. Implementation: create a `</>` SVG icon, replace `textContent = "{ }"` with SVG innerHTML in `app.js:254`, and adjust CSS in `style.css:287`.
-- **Triaged on**: 2026-04-18
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: `{ }`のテキストボタンが折り返されるのは、`.render-toggle`に`white-space: nowrap`がなく、幅が20pxに制限されているためである。ユーザーが選択肢Aを選んだ（解決済み）ため、機械的に修正でき、ユーザーの決定は不要になった。選択肢Aは、`{ }`を、既存のアイコンボタン（コピー、閉じる）と揃うSVGの`</>`コードブラケットのアイコンに置き換えるものである。実装は、`</>`のSVGアイコンを作成し、`app.js:254`の`textContent = "{ }"`をSVGのinnerHTMLに置き換え、`style.css:287`のCSSを調整する。（2026-04-18時点のトリアージ）
+
+## Implementation Notes
+
+### 設計の選択肢
+
+次の選択肢を検討する。それぞれ、分かりやすさ、見た目の一貫性、実装の手間の面で得失がある。
+
+#### 選択肢A：SVGアイコン（`</>`コードブラケット）
+
+`</>`（広く「コード／ソース」として認識される記号）を描いたカスタムSVGアイコンを使う。有効状態では、ドキュメントや目のアイコンを表示するか、同じアイコンを強調表示にする。
+
+- **長所**：「ソースコード」として広く認識されている。既存のアイコンボタンと一貫している。折り返しの問題がない。
+- **短所**：新しいSVG素材を作成または調達する必要がある。
+
+#### 選択肢B：SVGアイコン（目／目に斜線）
+
+目のアイコン（整形後の表示）を使い、トグル時に斜線入りの目（生表示）に変える。またはその逆にする。
+
+- **長所**：「見る」という比喩が直感的で、状態の変化が明確に伝わる。
+- **短所**：2つの状態のSVGが必要になる。「目」が整形ではなく表示・非表示の意味に受け取られる可能性がある。
+
+#### 選択肢C：テキストラベル（「Raw」／「Pretty」）
+
+記号的なテキストを明示的なラベルに置き換える。生表示モードでは「Pretty」（クリックでpretty-printに切り替え）、pretty-printモードでは「Raw」を表示する。
+
+- **長所**：最も明示的で、クリックで何が起こるかに曖昧さがない。
+- **短所**：横幅を多く取る。英語に依存する。
+
+#### 選択肢D：Unicodeアイコン（1文字の記号）
+
+折り返されない1文字のUnicode記号を使う。たとえば`✦`（pretty）と通常のテキスト表示、または1つの不可分な単位としての`⟨⟩`などである。
+
+- **長所**：変更が最小で済む。新しい素材が不要。折り返しがない。
+- **短所**：意味がやはり分かりにくいままの可能性がある。フォントの描画がプラットフォームによって異なる。
+
+#### 選択肢E：ツールチップ付きの2状態アイコンボタン
+
+現在の状態に応じてアイコンが変わる一対のアイコン（選択肢AまたはBなど）に、「Switch to pretty view」／「Switch to raw view」のような説明的なツールチップ（`title`属性）を組み合わせる。
+
+- **長所**：視覚的な分かりやすさと見つけやすさを兼ね備え、ツールチップで曖昧さがなくなる。
+- **短所**：2つのSVG素材と、状態に応じた描画が必要になる。
+
+### 推奨
+
+分かりやすさと既存UIとの見た目の一貫性のバランスが最もよいのは、選択肢AかEである。最終的な選択はユーザーに委ねる。
 
 ## Resolution
 
-Implemented Option A: replaced the `{ }` text label with a custom `</>` SVG code brackets icon.
+選択肢Aを実装した。`{ }`のテキストラベルを、カスタムの`</>`コードブラケットのSVGアイコンに置き換えた。
 
-Changes made:
-- Created `frontend/icons/code.svg` -- a 16x16 SVG depicting `</>` code brackets, matching the style of existing icons (clipboard.svg, close.svg).
-- Updated `frontend/js/app.js` -- replaced `textContent = "{ }"` with an `<img>` element referencing `/assets/icons/code.svg`, following the same pattern as copy and close buttons. Added `title="Toggle pretty-print"` tooltip.
-- Updated `frontend/css/style.css` -- removed monospace font properties from `.render-toggle` (no longer needed for icon), switched to opacity-based styling consistent with other icon buttons.
-- Updated `e2e/tests/render-toggle.spec.ts` -- added test verifying the toggle button contains an `<img>` element (not text) with the correct SVG source.
+変更内容：
+- `frontend/icons/code.svg`を作成した。既存のアイコン（clipboard.svg、close.svg）と同じスタイルの、`</>`コードブラケットを描いた16×16のSVGである。
+- `frontend/js/app.js`を更新した。`textContent = "{ }"`を、`/assets/icons/code.svg`を参照する`<img>`要素に置き換えた。コピーボタンや閉じるボタンと同じパターンである。ツールチップとして`title="Toggle pretty-print"`を加えた。
+- `frontend/css/style.css`を更新した。アイコンには不要になったため`.render-toggle`から等幅フォント関連のプロパティを外し、他のアイコンボタンと揃えてopacityによるスタイルに切り替えた。
+- `e2e/tests/render-toggle.spec.ts`を更新した。トグルボタンがテキストでなく`<img>`要素を含み、SVGのsrcが正しいことを確かめるテストを追加した。
 
-Verified: `go vet .` and `go test .` pass. Build succeeds with the new SVG embedded.
+確認：`go vet .`と`go test .`が成功した。新しいSVGを埋め込んだビルドも成功した。

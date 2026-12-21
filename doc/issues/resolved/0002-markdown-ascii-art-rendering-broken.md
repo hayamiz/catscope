@@ -1,6 +1,5 @@
 ---
-id: "0002"
-title: "ASCII art in Markdown files renders with broken alignment"
+title: MarkdownファイルのASCIIアートが位置揃えの崩れた状態で表示される
 type: bug
 priority: medium
 status: resolved
@@ -10,9 +9,9 @@ updated: 2026-04-18
 
 ## Description
 
-When previewing Markdown files (`.md`) that contain ASCII art — such as box-drawing characters and tree diagrams — the visual alignment is broken. Spaces and box-drawing characters do not align correctly because HTML collapses consecutive whitespace by default.
+罫線文字やツリー図などのASCIIアートを含むMarkdownファイル（`.md`）をプレビューすると、見た目の位置揃えが崩れる。HTMLは既定で連続する空白を畳むため、空白や罫線文字が正しくそろわない。
 
-For example, a diagram like:
+たとえば次のような図が、
 
 ```
 ┌─────────────┐
@@ -23,28 +22,29 @@ For example, a diagram like:
        └──> ComponentB
 ```
 
-renders with misaligned characters, making the diagram unreadable.
+文字がずれて表示され、読めなくなる。
 
-## Context
+### 背景
 
-The root cause is that in standard HTML rendering, multiple consecutive space characters are collapsed into a single space. ASCII art and code blocks rely on every space being preserved and rendered at a fixed width.
+根本原因は、標準的なHTMLのレンダリングでは、連続する複数の空白文字が1つの空白に畳まれることである。ASCIIアートやコードブロックは、すべての空白が保たれ、固定幅で表示されることを前提にしている。
 
-The fix should ensure that:
+このチケットは#0001（テキストプレビューの空白が崩れる）に関連するが、特に、コードフェンス内のASCIIアートが文字の位置揃えを正確に保つ必要があるMarkdownのレンダリングを対象とする。
 
-1. **Monospace font** is used for text preview of Markdown and plain-text files.
-2. **Code blocks** (fenced with triple backticks) and indented blocks preserve whitespace faithfully — using a `<pre>` or CSS `white-space: pre` approach.
-3. Inline code spans also use monospace and preserve spacing.
+### 要件
 
-This is related to #0001 (text preview whitespace broken) but specifically concerns Markdown rendering where ASCII art inside code fences must retain exact character alignment.
+修正では次を満たす必要がある。
+
+1. MarkdownとプレーンテキストのテキストプレビューにはMonospaceフォント（等幅フォント）を使う。
+2. コードブロック（バッククォート3つで囲んだもの）とインデントによるブロックは、`<pre>`またはCSSの`white-space: pre`を用いて、空白を忠実に保つ。
+3. インラインのコードスパンも等幅フォントを使い、空白を保つ。
 
 ## Triage
 
-- **Complexity**: low
-- **Mechanical fix**: yes
-- **Requires user decision**: no
-- **Analysis**: Markdown files (`.md`) are served by the Go backend as `text/plain; charset=utf-8` (see SPEC Section 5) and displayed in an `<iframe>` via the same code path as all other text files (`app.js` lines 232-234, the `else` branch in `loadContent`). There is no separate Markdown-to-HTML rendering — no client-side Markdown parser, no server-side conversion. The `/preview/` handler in `server.go` serves `.md` files with `text/plain` MIME type, and the browser renders `text/plain` iframe content inside a native `<pre>` element with monospace font and preserved whitespace by default. This means #0002 is a strict duplicate of #0001 — both issues share the identical rendering pipeline. Any fix applied to text file whitespace handling in #0001 will automatically resolve this issue as well. No separate fix is needed.
-- **Triaged on**: 2026-04-18
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: Markdownファイル（`.md`）は、Goのバックエンドが`text/plain; charset=utf-8`として配信し（SPECの5節を参照）、他のすべてのテキストファイルと同じコードパス（`app.js`の232〜234行目、`loadContent`の`else`分岐）で`<iframe>`に表示される。Markdownを個別にHTMLへ変換する処理はなく、クライアント側のMarkdownパーサも、サーバ側の変換もない。`server.go`の`/preview/`ハンドラは`.md`ファイルを`text/plain`のMIMEタイプで配信し、ブラウザは`text/plain`のiframeの内容を、ネイティブの`<pre>`要素内に、等幅フォントと保持された空白で既定のまま表示する。したがって#0002は#0001の完全な重複であり、両者はまったく同じレンダリング経路を共有する。#0001でテキストの空白の扱いに加えた修正は、このチケットも自動的に解決する。個別の修正は不要である。（2026-04-18時点のトリアージ）
 
 ## Resolution
 
-Resolved during font adjustment work, same as #0001. Closed per user confirmation.
+#0001と同じく、フォントの調整作業の中で解決した。ユーザーの確認を得てクローズした。

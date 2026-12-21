@@ -1,6 +1,5 @@
 ---
-id: "0001"
-title: "Text file preview breaks whitespace alignment (ASCII art, indentation)"
+title: テキストプレビューで空白の位置揃えが崩れる（ASCIIアート、インデント）
 type: bug
 priority: medium
 status: resolved
@@ -10,36 +9,41 @@ updated: 2026-04-18
 
 ## Description
 
-When previewing text files (`.md`, `.txt`, etc.) that contain ASCII art or indentation-sensitive content, whitespace alignment is broken. Multiple consecutive spaces are collapsed and box-drawing characters no longer line up, making diagrams unreadable.
+ASCIIアートやインデントに意味のある内容を含むテキストファイル（`.md`、`.txt`など）をプレビューすると、空白による位置揃えが崩れる。連続する空白が1つにまとめられ、罫線文字がそろわなくなり、図が読めなくなる。
 
-**Root cause**: The text content is inserted into the DOM via `textContent` on a plain `<div>`, where the default CSS `white-space` behavior collapses runs of spaces. Although the preview area uses a monospace font (`font-family: "SFMono-Regular", Consolas, ...`), the lack of `white-space: pre` (or a `<pre>` element) means that consecutive spaces and line structure are not preserved faithfully by the browser.
+**根本原因**：テキストの内容が、通常の`<div>`に`textContent`で挿入されている。この場合、CSSの`white-space`の既定の挙動により空白の連続が畳まれる。プレビュー領域は等幅フォント（`font-family: "SFMono-Regular", Consolas, ...`）を使っているが、`white-space: pre`（または`<pre>`要素）がないため、連続する空白や行の構造がブラウザで忠実に保たれない。
 
-**Expected behavior**: Text file previews should render with a monospace font and preserve all whitespace exactly as it appears in the source file — consecutive spaces, leading indentation, and blank lines must all be kept intact so that ASCII art, tables, and structured text display correctly.
+**期待する動作**：テキストファイルのプレビューは等幅フォントで表示し、元のファイルにある空白をそのまま保つ。連続する空白、行頭のインデント、空行をすべて維持し、ASCIIアート、表、構造化されたテキストを正しく表示する。
 
-**Actual behavior**: Spaces are collapsed, box-drawing lines misalign, and indentation structure is lost. See the attached screenshot for an example of a Markdown file with ASCII art diagram where the tree structure is completely broken.
+**実際の動作**：空白が畳まれ、罫線がずれ、インデントの構造が失われる。ASCIIアートの図を含むMarkdownファイルで、ツリー構造が完全に崩れた例は、添付のスクリーンショットを参照のこと。
 
-## Context
+### 背景
 
-- The preview content area (`.preview-content`) already has `font-family` set to a monospace stack and `white-space: nowrap` in CSS, but `nowrap` only prevents line wrapping — it does not preserve space runs in all DOM insertion modes.
-- The text is inserted via JavaScript (`self.contentEl.textContent = ...` or `innerHTML` with an `<iframe>`), and the exact insertion method determines whether whitespace is preserved.
-- This affects all text file types (`.md`, `.txt`, `.log`, `.yaml`, `.yml`, `.toml`, `.json`, `.xml`, `.html`, `.css`, `.js`, etc.) — any file where the content relies on exact whitespace alignment.
-- A simple fix would be to wrap text content in a `<pre>` element or apply `white-space: pre` to the content container when displaying text files.
+- プレビューの内容領域（`.preview-content`）には、CSSですでに等幅フォントの指定と`white-space: nowrap`がある。ただし`nowrap`は折り返しを防ぐだけで、DOMへの挿入方法によっては空白の連続を保たない。
+- テキストはJavaScriptで挿入されている（`self.contentEl.textContent = ...`、または`<iframe>`を用いた`innerHTML`）。空白が保たれるかどうかは、この挿入方法で決まる。
+- 影響はすべてのテキスト系ファイル（`.md`、`.txt`、`.log`、`.yaml`、`.yml`、`.toml`、`.json`、`.xml`、`.html`、`.css`、`.js`など）に及ぶ。空白の位置揃えに依存する内容のファイルはすべて対象になる。
 
 ## Triage
 
-- **Complexity**: low (if bug is confirmed) / possibly invalid
-- **Mechanical fix**: yes (if bug is confirmed)
-- **Requires user decision**: yes — need reproduction to confirm the bug exists
-- **Analysis**: The description contains several inaccuracies about the current code that cast doubt on whether this bug exists as described:
-  1. **Claim: "text content is inserted into the DOM via `textContent` on a plain `<div>`"** — Incorrect. Text files are rendered via an `<iframe>` with `src="/preview/{path}"` (app.js lines 231-234). The content is NOT inserted via `textContent` on a div.
-  2. **Claim: "`.preview-content` already has `white-space: nowrap`"** — Incorrect. The `.preview-content` class has no `white-space` property at all (style.css lines 164-170). The `white-space: nowrap` property exists on `.dir-entry` and `.preview-title`, not on `.preview-content`.
-  3. **Claim: CSS `white-space` collapses spaces** — The `.preview-content iframe` CSS (style.css lines 172-177) only styles the iframe element itself (dimensions, border, background). CSS does not cross iframe boundaries, so no CSS property on `.preview-content` or `.preview-content iframe` can affect whitespace rendering of content inside the iframe.
-  4. **How text actually renders**: The `/preview/` endpoint serves text files with `Content-Type: text/plain; charset=utf-8` (via `mimeTypeForFilePath()` in mimetype.go). When a browser loads `text/plain` content in an iframe, it natively renders the text with whitespace preserved (browsers internally wrap plain text in a `<pre>` element). This means whitespace alignment should already be correct for `.txt`, `.md`, `.log`, `.yaml`, `.yml`, `.toml`, and other `text/plain` files.
-  5. **Possible edge case**: Files served as `text/html` (e.g., `.html` files) would have whitespace collapsed by the browser's HTML parser, but that is correct behavior for HTML files. Files detected as text via content-sniffing fallback also get `text/plain`, so they should be fine too.
-  
-  **Conclusion**: The bug as described does not appear to match the current codebase. The previous triage (2026-04-17) suggesting "add `white-space: pre-wrap` to the iframe content styling" would have no effect because CSS cannot cross iframe boundaries. Before implementing a fix, the bug needs to be reproduced with a specific file to determine whether it actually occurs and, if so, what the true root cause is. If the bug can be reproduced, the fix would likely need to be either (a) server-side: wrapping text content in a minimal HTML page with `<pre>` styling when served via `/preview/`, or (b) client-side: switching text preview from iframe-based to direct DOM insertion with `<pre>` elements (similar to how CSV/TSV files are handled).
-- **Triaged on**: 2026-04-18
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: yes
+- Notes: 複雑さは、バグが確認された場合にlow（無効の可能性もある）。機械的な修正の可否も、バグが確認された場合にyes。バグの存在を確認するための再現が必要なため、ユーザーの判断が必要。説明には現在のコードに関する不正確な点がいくつかあり、記載どおりのバグが存在するか疑わしい。
+  1. **主張：「テキストの内容は通常の`<div>`に`textContent`で挿入される」** — 誤り。テキストファイルは`src="/preview/{path}"`を持つ`<iframe>`で表示される（app.jsの231〜234行目）。内容は`div`への`textContent`では挿入されない。
+  2. **主張：「`.preview-content`にはすでに`white-space: nowrap`がある」** — 誤り。`.preview-content`クラスには`white-space`プロパティが一切ない（style.cssの164〜170行目）。`white-space: nowrap`があるのは`.dir-entry`と`.preview-title`である。
+  3. **主張：CSSの`white-space`が空白を畳む** — `.preview-content iframe`のCSS（style.cssの172〜177行目）はiframe要素自体（寸法、枠線、背景）にしか効かない。CSSはiframeの境界を越えないため、`.preview-content`や`.preview-content iframe`のどのCSSプロパティも、iframe内の内容の空白表示には影響しない。
+  4. **テキストの実際の表示**：`/preview/`エンドポイントは、テキストファイルを`Content-Type: text/plain; charset=utf-8`で配信する（mimetype.goの`mimeTypeForFilePath()`による）。ブラウザはiframe内の`text/plain`の内容を、空白を保ったまま標準の動作で表示する（内部的にプレーンテキストを`<pre>`要素で包む）。したがって、`.txt`、`.md`、`.log`、`.yaml`、`.yml`、`.toml`などの`text/plain`のファイルでは、空白の位置揃えはすでに正しく表示されるはずである。
+  5. **考えられる例外**：`text/html`として配信されるファイル（`.html`など）では、ブラウザのHTMLパーサが空白を畳むが、これはHTMLファイルとして正しい動作である。内容の判別によるフォールバックでテキストと判定されたファイルも`text/plain`になるため、問題ないはずである。
+
+  **結論**：記載されたバグは、現在のコードベースと一致しないように見える。以前のトリアージ（2026-04-17）が示した「iframeの内容のスタイルに`white-space: pre-wrap`を加える」という案は、CSSがiframeの境界を越えないため効果がない。修正に着手する前に、具体的なファイルでバグを再現し、実際に発生するか、発生するなら本当の根本原因は何かを確かめる必要がある。再現できた場合の修正は、(a)サーバ側で、`/preview/`で配信するときにテキストの内容を`<pre>`のスタイル付きの最小限のHTMLページで包む、または(b)クライアント側で、テキストのプレビューをiframeから、`<pre>`要素を使ったDOMへの直接挿入に切り替える（CSV/TSVファイルの扱いと同様）、のいずれかになりそうである。（2026-04-18時点のトリアージ）
+
+## Implementation Notes
+
+### 修正方針の案
+
+- 簡単な修正としては、テキストの内容を`<pre>`要素で包むか、テキストファイルの表示時に内容のコンテナへ`white-space: pre`を適用する。
+- 上記のトリアージのとおり、再現できた場合の修正は、サーバ側で`<pre>`付きの最小限のHTMLページとして配信する方法か、クライアント側でiframeをやめて`<pre>`要素へ直接挿入する方法になる。
 
 ## Resolution
 
-Resolved during font adjustment work. The whitespace alignment issue was addressed as part of the font bundling and rendering improvements. Closed per user confirmation.
+フォントの調整作業の中で解決した。空白の位置揃えの問題は、フォントの同梱とレンダリングの改善の一環として対処された。ユーザーの確認を得てクローズした。

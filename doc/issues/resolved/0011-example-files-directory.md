@@ -1,6 +1,5 @@
 ---
-id: "0011"
-title: "Create example files directory for manual testing"
+title: 手動テスト用のサンプルファイルのディレクトリを作成する
 type: chore
 priority: low
 status: resolved
@@ -10,9 +9,15 @@ updated: 2026-04-18
 
 ## Description
 
-Create an `examples/` directory containing sample files of various types, used for manual testing and verification of catscope's file browsing and preview features.
+catscopeのファイル閲覧とプレビューの機能を手動でテスト・確認するために、さまざまな種類のサンプルファイルを収めた`examples/`ディレクトリを作成する。
 
-### Proposed directory structure
+### 背景
+
+現在、手動で確認するための標準的なテストファイルの集まりがない。開発者やテスト担当者は、機能の動作を確認するたびに、その場しのぎのファイルを自分で作らなければならない。整理された`examples/`ディレクトリがあれば、変更後にすべての対応ファイル形式とエッジケースを、一貫して再現可能な方法で確認できる。
+
+このディレクトリはリポジトリにコミットするが、開発専用なのでリリースビルドからは除外する。
+
+### 想定するディレクトリ構成
 
 ```
 examples/
@@ -60,34 +65,30 @@ examples/
 └── README.md                (describes the purpose and contents)
 ```
 
-### Content guidelines
+### 内容の指針
 
-- Files should contain meaningful, representative content — not just "hello world."
-- The Markdown file should include headings, code blocks, ASCII art diagrams, tables, and inline code to exercise rendering edge cases (related to #0002).
-- CSV/TSV files should have headers, multiple rows, numeric and string columns to test the table viewer (sorting, alignment).
-- JSON/YAML should have nested structures.
-- Edge-case files should test boundary conditions: hidden files, missing extensions, empty files, Unicode filenames, large files, and binary detection.
-- Image files are generated programmatically with ImageMagick (gradient+shape overlays, ~1-3KB each). SVG is hand-crafted.
-- Video files are generated with ffmpeg using SMPTE color bar test patterns (320x240, 10fps, 2s). All four formats total ~66KB.
-- A `generate.sh` script documents and reproduces all binary asset generation (images, videos, PDF, HTML).
-
-## Context
-
-Currently there is no standardized set of test files for manual verification. Developers and testers must create their own ad-hoc files when checking feature behavior. A curated `examples/` directory provides a consistent, reproducible way to verify all supported file types and edge cases after changes.
-
-This directory should be committed to the repository but excluded from release builds (it's for development use only).
+- ファイルには、単なる「hello world」ではなく、意味があり代表的な内容を持たせる。
+- Markdownファイルには、見出し、コードブロック、ASCIIアートの図、表、インラインコードを含め、描画のエッジケースを検証できるようにする（#0002に関連）。
+- CSV／TSVファイルには、ヘッダ、複数の行、数値と文字列の列を持たせ、テーブルビューア（ソート、配置）をテストできるようにする。
+- JSON／YAMLには、入れ子の構造を持たせる。
+- エッジケースのファイルは、境界条件（隠しファイル、拡張子なし、空ファイル、Unicodeのファイル名、大きなファイル、バイナリの判定）をテストするものにする。
+- 画像ファイルはImageMagickでプログラムから生成する（グラデーションと図形の重ね合わせ、それぞれ約1〜3KB）。SVGは手作りする。
+- 動画ファイルは、ffmpegでSMPTEカラーバーのテストパターン（320x240、10fps、2秒）として生成する。4形式の合計は約66KBである。
+- `generate.sh`スクリプトで、すべてのバイナリアセット（画像、動画、PDF、HTML）の生成手順を文書化し、再現できるようにする。
 
 ## Triage
 
-- **Complexity**: medium
-- **Mechanical fix**: yes
-- **Requires user decision**: no
-- **Analysis**: All research completed and decisions resolved (2026-04-18 re-triage). See Implementation Plan below for full details. No external asset downloads needed — all binary files are self-generated, eliminating licensing concerns. Scope is medium due to the number of files (~35) but each is straightforward to create.
-- **Triaged on**: 2026-04-18
+- Complexity: medium
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: 調査はすべて完了し、決定事項も解決済みである（2026-04-18に再トリアージ）。詳細は下のImplementation Notesの実装計画を参照。外部アセットのダウンロードは不要で、バイナリファイルはすべて自前で生成するため、ライセンス上の懸念はない。ファイル数が約35と多いため規模はmediumだが、個々のファイルの作成は簡単である。（2026-04-18時点のトリアージ）
 
-### Implementation Plan
+## Implementation Notes
 
-#### Images (ImageMagick — all confirmed working, devcontainer has ImageMagick 6.9.12)
+### 実装計画
+
+
+#### 画像（ImageMagick。すべて動作確認済みで、devcontainerにはImageMagick 6.9.12がある）
 
 ```bash
 # JPG - purple gradient with translucent circle (~1.8KB)
@@ -111,17 +112,20 @@ convert -size 100x100 gradient:'#43e97b'-'#38f9d7' \
   -fill 'rgba(255,255,255,0.3)' -draw 'rectangle 55,55 85,85' sample.webp
 ```
 
-#### SVG (hand-crafted, ~2KB)
-Self-contained night scene with `linearGradient`, `radialGradient`, `circle`, `rect`, `polygon`, `text`, `opacity`, `viewBox`. No external dependencies.
+#### SVG（手作り、約2KB）
+
+`linearGradient`、`radialGradient`、`circle`、`rect`、`polygon`、`text`、`opacity`、`viewBox`を使った、自己完結の夜景。外部への依存はない。
 
 #### EPS
-Two options (both avoid licensing ambiguity):
-1. Self-created minimal EPS file (simple PostScript drawing commands) — simplest
-2. Convert a CC0 SVG from Openclipart via `inkscape --export-type=eps`
 
-Recommendation: option 1 (self-created) for zero dependencies.
+次の2案がある（どちらもライセンス上の曖昧さを避けられる）。
 
-#### Videos (ffmpeg — SMPTE color bars, 320x240, 10fps, 2s)
+1. 自作の最小のEPSファイル（単純なPostScriptの描画コマンド）。最も簡単
+2. OpenclipartのCC0のSVGを`inkscape --export-type=eps`で変換する
+
+推奨：依存がまったく要らない案1（自作）。
+
+#### 動画（ffmpeg。SMPTEカラーバー、320x240、10fps、2秒）
 
 ```bash
 # MP4 (~3.4KB)
@@ -141,9 +145,9 @@ ffmpeg -f lavfi -i "smptebars=size=320x240:rate=10:duration=2" \
   -c:v libx264 -preset ultrafast -crf 30 -pix_fmt yuv420p sample.mov
 ```
 
-Note: catscope does not currently support video preview (#0013 to be created). Video files are included for file listing/download testing.
+注：catscopeは現在、動画のプレビューに対応していない（#0013を作成予定）。動画ファイルは、ファイル一覧とダウンロードのテストのために含める。
 
-#### PDF and HTML (pandoc)
+#### PDFとHTML（pandoc）
 
 ```bash
 # HTML (standalone with embedded CSS)
@@ -153,26 +157,29 @@ pandoc README.md -o examples/text/sample.html --standalone --from=gfm
 pandoc README.md -o examples/documents/sample.pdf --pdf-engine=weasyprint
 ```
 
-Devcontainer needs: `apt install pandoc weasyprint` (~200-400MB) or lighter `pandoc + typst` (~50MB).
+devcontainerには、`apt install pandoc weasyprint`（約200〜400MB）か、より軽い`pandoc + typst`（約50MB）が必要である。
 
-#### Text/Code/Config files
-All hand-written. Code files use hello-world-level samples. Config files (JSON, YAML, TOML, XML) use random settings with nested structures. Markdown follows GitHub wiki syntax reference style.
+#### テキスト・コード・設定ファイル
+
+すべて手書きする。コードファイルはhello-worldレベルのサンプルにする。設定ファイル（JSON、YAML、TOML、XML）は、入れ子の構造を持つ任意の設定にする。MarkdownはGitHub wikiの構文リファレンスの形式に従う。
 
 #### generate.sh
-A shell script that reproduces all binary assets (images, videos, PDF, HTML). Pre-generated files are committed alongside it so the tools are only needed for regeneration.
+
+すべてのバイナリアセット（画像、動画、PDF、HTML）を再現するシェルスクリプト。生成済みのファイルも併せてコミットするため、ツールが必要なのは再生成するときだけである。
 
 ## Resolution
 
-Decisions finalized after research (2026-04-18):
+調査の後に、次の決定を確定した（2026-04-18）。
 
-- **Code files**: hello-world-level samples for each language.
-- **Images**: all generated with ImageMagick (gradient+shape overlays). No external downloads needed. Zero licensing concerns.
-- **SVG**: hand-crafted self-contained scene (~2KB) exercising gradients, shapes, text, opacity.
-- **EPS**: self-created minimal EPS file (simple PostScript drawing). Avoids tiger.eps licensing ambiguity.
-- **Videos**: ffmpeg-generated SMPTE color bars in MP4/WebM/AVI/MOV. All four total ~66KB.
-- **Markdown**: GitHub wiki syntax reference style (headings, code blocks, ASCII art, tables).
-- **Config files** (JSON/YAML/TOML/XML): random settings with nested structures and variety.
-- **HTML**: generated from catscope README.md via `pandoc --standalone --from=gfm`.
-- **PDF**: generated from catscope README.md via `pandoc --pdf-engine=weasyprint`.
-- **generate.sh**: reproducible script for all binary asset generation.
-Created `examples/` directory with 34 files across 6 subdirectories: images (5 files, ImageMagick + hand-crafted SVG), documents (1 EPS), text (9 files including MD, JSON, YAML, TOML, XML, CSV, TSV, log, txt), code (7 files: Go, Python, JS, C, SQL, Makefile, Dockerfile), video (4 files, ffmpeg SMPTE bars), edge-cases (6 files including hidden, no-extension, empty, Unicode, large, binary). Added `generate.sh` script and `README.md`. PDF/HTML generation skipped (pandoc not available in devcontainer).
+- **コードファイル**：各言語についてhello-worldレベルのサンプルにする。
+- **画像**：すべてImageMagickで生成する（グラデーションと図形の重ね合わせ）。外部からのダウンロードは不要で、ライセンス上の懸念もまったくない。
+- **SVG**：グラデーション、図形、テキスト、不透明度を使う、自己完結の手作りの情景（約2KB）にする。
+- **EPS**：自作の最小のEPSファイル（単純なPostScriptの描画）にする。tiger.epsのライセンス上の曖昧さを避けられる。
+- **動画**：ffmpegで生成したSMPTEカラーバーを、MP4／WebM／AVI／MOVで用意する。4つの合計は約66KBである。
+- **Markdown**：GitHub wikiの構文リファレンスの形式（見出し、コードブロック、ASCIIアート、表）にする。
+- **設定ファイル**（JSON／YAML／TOML／XML）：入れ子の構造と変化を持つ、任意の設定にする。
+- **HTML**：catscopeのREADME.mdから`pandoc --standalone --from=gfm`で生成する。
+- **PDF**：catscopeのREADME.mdから`pandoc --pdf-engine=weasyprint`で生成する。
+- **generate.sh**：すべてのバイナリアセットの生成を再現できるスクリプトにする。
+
+6つのサブディレクトリにまたがる34ファイルの`examples/`ディレクトリを作成した。内訳は、画像（5ファイル、ImageMagickと手作りのSVG）、ドキュメント（EPS 1ファイル）、テキスト（MD、JSON、YAML、TOML、XML、CSV、TSV、log、txtの9ファイル）、コード（Go、Python、JS、C、SQL、Makefile、Dockerfileの7ファイル）、動画（ffmpegのSMPTEバー、4ファイル）、エッジケース（隠しファイル、拡張子なし、空、Unicode、大きなファイル、バイナリを含む6ファイル）である。`generate.sh`スクリプトと`README.md`も追加した。PDFとHTMLの生成は、devcontainerにpandocがないため見送った。

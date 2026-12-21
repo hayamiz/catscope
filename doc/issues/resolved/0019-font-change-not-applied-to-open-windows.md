@@ -1,6 +1,5 @@
 ---
-id: "0019"
-title: "Font change not applied to already-open windows"
+title: フォント変更が、すでに開いているウィンドウに反映されない
 type: bug
 priority: medium
 status: resolved
@@ -10,48 +9,50 @@ updated: 2026-04-18
 
 ## Description
 
-When changing the font via the header dropdown selector, already-open file preview windows do not update their displayed font. Only windows opened after the change use the new font. The font selection should apply immediately to all open windows.
+ヘッダーのドロップダウンでフォントを変更しても、すでに開いているファイルのプレビューウィンドウの表示フォントが更新されない。変更後に開いたウィンドウだけが新しいフォントを使う。フォントの選択は、開いているすべてのウィンドウに即座に反映されるべきである。
 
-**Reproduction steps:**
-1. Open one or more files in catscope.
-2. Change the font in the header dropdown (e.g., from "Fira Code" to "Ubuntu Mono").
-3. Observe that existing windows still display in the old font.
+### 再現手順
 
-**Expected:** All open windows immediately reflect the new font choice.
+1. catscopeでファイルを1つ以上開く。
+2. ヘッダーのドロップダウンでフォントを変更する（例：「Fira Code」から「Ubuntu Mono」へ）。
+3. 既存のウィンドウが、古いフォントのまま表示されていることを確認する。
 
-**Actual:** Only newly opened windows use the selected font.
+**期待する動作**：開いているすべてのウィンドウに、新しいフォントの選択が即座に反映される。
 
-## Context
+**実際の動作**：新しく開いたウィンドウだけが、選択したフォントを使う。
 
-The root cause is in `frontend/js/app.js`. The `applyFont()` function (line 74) sets the CSS custom property `--catscope-mono-font` on the main document, which updates text content in non-iframe elements. However, pretty-print rendered content is displayed inside iframes, and iframes have isolated CSS — they do not inherit the parent document's CSS custom properties.
+### 背景
 
-The `injectFontIntoIframe()` function (line 81) correctly injects `@font-face` declarations and a `font-family` rule into an iframe's document, but it is only called on iframe `onload` events (lines 314, 348). It is never called again when the font selection changes.
+根本原因は`frontend/js/app.js`にある。`applyFont()`関数（74行目）は、メインのドキュメントにCSSカスタムプロパティ`--catscope-mono-font`を設定する。これでiframe以外の要素のテキストは更新される。しかし、pretty-printで描画した内容はiframe内に表示され、iframeのCSSは独立しているため、親ドキュメントのCSSカスタムプロパティを継承しない。
 
-### Fix approach
+`injectFontIntoIframe()`関数（81行目）は、iframeのドキュメントに`@font-face`宣言と`font-family`規則を正しく注入する。しかし呼ばれるのはiframeの`onload`イベント（314行目、348行目）だけで、フォント選択が変わったときには再度呼ばれない。
 
-When the font changes, `applyFont()` should iterate over all open windows (`WindowManager.windows`) and re-inject the font into each window's iframe (if it has one). This can be done by:
+### 関係するファイル
 
-1. Iterating `WindowManager.windows` in `applyFont()`.
-2. For each window, finding its iframe element and calling `injectFontIntoIframe()` on it (or replacing/updating the injected `<style>` element).
-
-### Files affected
-
-- `frontend/js/app.js` — `applyFont()` function (line 74) and font change event handler (line 816)
+- `frontend/js/app.js` — `applyFont()`関数（74行目）とフォント変更のイベントハンドラ（816行目）
 
 ## Triage
 
-- **Complexity**: low
-- **Mechanical fix**: yes
-- **Requires user decision**: no
-- **Analysis**: Confirmed: `applyFont()` (line 74) sets the CSS custom property and saves to localStorage but does not iterate over existing windows. `injectFontIntoIframe()` (line 81) is only called on iframe `onload` events (lines 314, 348), never when the font changes. The fix is to iterate `WindowManager.windows` in the font change handler (line 816-818), find each window's iframe, and call `injectFontIntoIframe()` on it. The infrastructure is all in place — `WindowManager.windows` is a simple array, and each window's DOM is accessible. Estimated ~10 lines of new code in `app.js`.
-- **Triaged on**: 2026-04-18
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: 確認済み。`applyFont()`（74行目）はCSSカスタムプロパティを設定してlocalStorageに保存するが、既存のウィンドウを走査しない。`injectFontIntoIframe()`（81行目）はiframeの`onload`イベント（314行目、348行目）でしか呼ばれず、フォント変更時には呼ばれない。修正は、フォント変更ハンドラ（816〜818行目）で`WindowManager.windows`を走査し、各ウィンドウのiframeを探して`injectFontIntoIframe()`を呼ぶことである。必要な仕組みはすべて揃っており、`WindowManager.windows`は単純な配列で、各ウィンドウのDOMにもアクセスできる。`app.js`への新規コードは10行程度と見積もる。（2026-04-18時点のトリアージ）
+
+## Implementation Notes
+
+### 修正方針
+
+フォントが変わったとき、`applyFont()`が開いているすべてのウィンドウ（`WindowManager.windows`）を走査し、iframeを持つウィンドウでは、そのiframeにフォントを再注入する。具体的には次のようにする。
+
+1. `applyFont()`内で`WindowManager.windows`を走査する。
+2. 各ウィンドウについてiframe要素を探し、そのiframeに対して`injectFontIntoIframe()`を呼ぶ（または、注入済みの`<style>`要素を置き換えるか更新する）。
 
 ## Resolution
 
-Fixed by modifying two functions in `frontend/js/app.js`:
+`frontend/js/app.js`の2つの関数を変更して修正した。
 
-1. **`applyFont()`** now iterates `WindowManager.windows` after setting the CSS custom property and localStorage. For each open window, it finds the iframe inside `contentEl` (if any) and calls `injectFontIntoIframe()` to update the font. Windows without iframes (e.g., image previews) are safely skipped via the `querySelector("iframe")` null check.
+1. **`applyFont()`**：CSSカスタムプロパティとlocalStorageを設定した後、`WindowManager.windows`を走査するようにした。開いている各ウィンドウについて、`contentEl`内のiframeがあれば探し、`injectFontIntoIframe()`を呼んでフォントを更新する。iframeを持たないウィンドウ（画像プレビューなど）は、`querySelector("iframe")`のnullチェックで安全に飛ばされる。
 
-2. **`injectFontIntoIframe()`** now uses a stable `id="catscope-font-style"` on the injected `<style>` element. On subsequent calls, it finds the existing style element by ID and updates its `textContent` in place, rather than appending a new `<style>` element each time. This prevents style element accumulation on repeated font changes.
+2. **`injectFontIntoIframe()`**：注入する`<style>`要素に固定の`id="catscope-font-style"`を付けるようにした。2回目以降の呼び出しでは、IDで既存のstyle要素を探し、新しい`<style>`要素を追加せずに`textContent`をその場で更新する。これにより、フォントを繰り返し変更してもstyle要素が累積しない。
 
-Added an e2e test in `e2e/tests/font-selector.spec.ts` that opens a text file, changes the font selector, and verifies the iframe's injected style element reflects the new font family.
+テキストファイルを開き、フォントセレクタを変更して、iframe内に注入されたstyle要素が新しいフォントファミリーを反映していることを確かめるe2eテストを`e2e/tests/font-selector.spec.ts`に追加した。

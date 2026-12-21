@@ -1,6 +1,5 @@
 ---
-id: "0009"
-title: "Revise install script destination logic with XDG and root support"
+title: インストールスクリプトのインストール先決定ロジックをXDGとroot実行に対応させる
 type: enhancement
 priority: medium
 status: resolved
@@ -10,47 +9,46 @@ updated: 2026-04-18
 
 ## Description
 
-Revise the install script so that the install destination is determined by the following priority order:
+インストールスクリプトを改修し、インストール先を次の優先順位で決定する。
 
-1. **`CATSCOPE_INSTALL_DIR` environment variable** — If set, always install here regardless of other conditions.
-2. **Running as root** — Install to `/usr/local/bin`.
-3. **Non-root with XDG environment variables** — If `XDG_*` variables (e.g., `XDG_BIN_HOME`) are set, follow the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir/latest/) to determine the appropriate install location. (Requires reading the spec to determine exact semantics — see Context.)
-4. **Non-root fallback** — Install to `~/bin/`.
+1. **環境変数`CATSCOPE_INSTALL_DIR`**：設定されていれば、他の条件にかかわらず常にここへインストールする。
+2. **root実行**：`/usr/local/bin`にインストールする。
+3. **非rootでXDG環境変数あり**：`XDG_*`変数（例：`XDG_BIN_HOME`）が設定されていれば、[XDG Base Directory Specification](https://specifications.freedesktop.org/basedir/latest/)に従って適切なインストール先を決める（正確な意味は仕様を読んで確定する必要がある。背景を参照）。
+4. **非rootのフォールバック**：`~/bin/`にインストールする。
 
-After installation, the script must:
+インストール後、スクリプトは次を行う。
 
-- Print the absolute path of the installed `catscope` binary.
-- Check whether the install destination directory is in the user's `$PATH`.
-- If not in `$PATH`, display a warning message advising the user to add it.
+- インストールした`catscope`バイナリの絶対パスを表示する。
+- インストール先ディレクトリがユーザーの`$PATH`に含まれているか確認する。
+- `$PATH`に含まれていなければ、追加を促す警告メッセージを表示する。
 
-## Context
+### 背景
 
-The current install script does not account for different execution contexts (root vs non-root) or respect XDG conventions. This enhancement makes the install script more robust and standards-compliant.
+現在のインストールスクリプトは、実行コンテキスト（rootか非rootか）を考慮せず、XDGの慣習にも従っていない。この改善により、インストールスクリプトがより堅牢で標準に沿ったものになる。
 
-Key design work needed:
+設計上必要な検討事項は次のとおりである。
 
-- **XDG spec review**: The XDG Base Directory Specification primarily defines directories for config, data, cache, and state — not executables. However, `XDG_BIN_HOME` is a proposed/draft addition (defaulting to `$HOME/.local/bin`). The spec needs to be reviewed to confirm the correct directory for binary installation when XDG variables are present. `$HOME/.local/bin` is the de facto standard on most Linux distributions.
-- **Detection of root**: Use `id -u` or `$EUID` to check for root.
-- **PATH check**: After install, resolve the absolute path of the installed binary and verify the containing directory appears in `$PATH`. If missing, emit a warning like: `WARNING: <dir> is not in your PATH. Add it to use catscope from anywhere.`
-
-## Implementation Notes
-
-Current install script (`scripts/install.sh`) uses `CATSCOPE_INSTALL_DIR` with fallback to `$HOME/bin`. No root detection or XDG support.
-
-### Resolved decision points
-
-1. **XDG_BIN_HOME handling** — only use when explicitly set; no `$HOME/.local/bin` fallback
-2. **Root detection method** — `id -u` (POSIX portable)
-3. **Priority order** — as documented: `CATSCOPE_INSTALL_DIR` → root (`/usr/local/bin`) → `XDG_BIN_HOME` (if set) → `~/bin`
+- **XDG仕様の確認**：XDG Base Directory Specificationが主に定義するのは設定、データ、キャッシュ、状態のディレクトリであり、実行ファイルのディレクトリは対象外である。ただし`XDG_BIN_HOME`は提案段階（ドラフト）の追加項目で、既定値は`$HOME/.local/bin`である。XDG変数が設定されている場合にバイナリを置く正しいディレクトリを確定するため、仕様の確認が必要である。`$HOME/.local/bin`は、ほとんどのLinuxディストリビューションで事実上の標準になっている。
+- **rootの判定**：`id -u`または`$EUID`でrootかどうかを調べる。
+- **PATHの確認**：インストール後、インストールしたバイナリの絶対パスを求め、それを含むディレクトリが`$PATH`にあるか確かめる。なければ次のような警告を出す：`WARNING: <dir> is not in your PATH. Add it to use catscope from anywhere.`
 
 ## Triage
 
-- **Complexity**: low
-- **Mechanical fix**: yes
-- **Requires user decision**: no
-- **Analysis**: All design decisions are resolved. The current `scripts/install.sh` already handles `CATSCOPE_INSTALL_DIR` (with fallback to `$HOME/bin`), prints the installed path, and performs a PATH check. The change is to replace the single-line `INSTALL_DIR="${CATSCOPE_INSTALL_DIR:-$HOME/bin}"` (line 5) with a 4-way if/elif chain: (1) `CATSCOPE_INSTALL_DIR` if set, (2) `/usr/local/bin` if `id -u` equals 0, (3) `$XDG_BIN_HOME` if set, (4) `$HOME/bin` fallback. The existing PATH-check block (lines 42-45) should also be updated to use a "WARNING:" prefix instead of the current soft "Note:" wording. No new files, no architectural changes, no ambiguity.
-- **Triaged on**: 2026-04-18
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: 設計上の判断はすべて確定している。現在の`scripts/install.sh`は、すでに`CATSCOPE_INSTALL_DIR`（未設定なら`$HOME/bin`にフォールバック）を扱い、インストール先のパスを表示し、PATHの確認も行っている。変更内容は、5行目の1行`INSTALL_DIR="${CATSCOPE_INSTALL_DIR:-$HOME/bin}"`を、4分岐のif/elifに置き換えることである。（1）`CATSCOPE_INSTALL_DIR`が設定されていればそれを使う、（2）`id -u`が0なら`/usr/local/bin`、（3）`$XDG_BIN_HOME`が設定されていればそれ、（4）それ以外は`$HOME/bin`。既存のPATH確認部分（42〜45行目）も、現在の穏やかな「Note:」の文言から「WARNING:」接頭辞に改める。新規ファイルも設計上の変更もなく、曖昧さはない。（2026-04-18時点のトリアージ）
+
+## Implementation Notes
+
+現在のインストールスクリプト（`scripts/install.sh`）は、`CATSCOPE_INSTALL_DIR`を使い、未設定なら`$HOME/bin`にフォールバックする。root判定とXDG対応はない。
+
+### 決定事項
+
+1. **`XDG_BIN_HOME`の扱い**：明示的に設定されている場合だけ使う。`$HOME/.local/bin`へのフォールバックはしない。
+2. **rootの判定方法**：`id -u`（POSIXで移植可能）。
+3. **優先順位**：記載のとおり。`CATSCOPE_INSTALL_DIR`→root（`/usr/local/bin`）→`XDG_BIN_HOME`（設定時）→`~/bin`
 
 ## Resolution
 
-Replaced the single-line `CATSCOPE_INSTALL_DIR` fallback with a 4-way priority chain in `scripts/install.sh`: (1) `CATSCOPE_INSTALL_DIR` if set, (2) `/usr/local/bin` if root (`id -u` == 0), (3) `$XDG_BIN_HOME` if set, (4) `$HOME/bin` fallback. Updated PATH check message from "Note:" to "WARNING:" prefix.
+`scripts/install.sh`で、1行の`CATSCOPE_INSTALL_DIR`フォールバックを4段階の優先順位に置き換えた。（1）`CATSCOPE_INSTALL_DIR`が設定されていればそれ、（2）root（`id -u`が0）なら`/usr/local/bin`、（3）`$XDG_BIN_HOME`が設定されていればそれ、（4）それ以外は`$HOME/bin`。PATH確認のメッセージの接頭辞を「Note:」から「WARNING:」に変更した。

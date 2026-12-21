@@ -1,6 +1,5 @@
 ---
-id: "0007"
-title: "Add grid-snap for window positioning and resizing"
+title: ウィンドウの位置とサイズのグリッドスナップを追加する
 type: feature
 priority: medium
 status: resolved
@@ -10,44 +9,39 @@ updated: 2026-04-18
 
 ## Description
 
-Currently, window move and resize operations are free-form — windows can be placed at any pixel position and sized to any dimension. This makes it difficult to align windows neatly side by side or to match their sizes.
+現在、ウィンドウの移動とリサイズは自由形式であり、ウィンドウを任意のピクセル位置に置き、任意の大きさにできる。そのため、ウィンドウを横にきれいに並べたり、大きさを揃えたりしにくい。
 
-Add a **grid-snap** feature that quantizes window position and size to a fixed grid interval during drag and resize operations.
+ドラッグとリサイズの操作中に、ウィンドウの位置と大きさを一定のグリッド間隔に量子化する**グリッドスナップ**の機能を追加する。
 
-### Behavior
+### 動作
 
-- **Position snapping**: When dragging a window, its top-left corner snaps to the nearest grid point.
-- **Size snapping**: When resizing a window, its width and height snap to the nearest grid multiple.
-- **Grid size**: Start with ~50px as the grid interval. The exact value should be tuned based on usability testing — it must feel responsive without being too coarse.
-- **Default state**: Grid-snap is **ON** by default.
-- **Toggle**: Provide a way to toggle grid-snap on/off. Options include:
-  - A toggle button/icon in the header or workspace menu (see #0004).
-  - Holding a modifier key (e.g., Alt) to temporarily disable snapping during a drag/resize operation.
-  - Both approaches could be combined.
+- **位置のスナップ**：ウィンドウをドラッグするとき、左上の角を最も近いグリッド点にスナップさせる。
+- **サイズのスナップ**：ウィンドウをリサイズするとき、幅と高さを最も近いグリッドの倍数にスナップさせる。
+- **グリッドの大きさ**：まず約50pxをグリッド間隔とする。正確な値は、使い勝手のテストに基づいて調整する。反応が良く、かつ粗すぎないことが必要である。
+- **既定の状態**：グリッドスナップは既定で**オン**とする。
+- **切り替え**：グリッドスナップのオンとオフを切り替える手段を用意する。選択肢は次のとおりである。
+  - ヘッダまたはワークスペースメニュー（#0004を参照）のトグルボタン／アイコン。
+  - ドラッグやリサイズの操作中に修飾キー（Altなど）を押している間だけ、一時的にスナップを無効にする。
+  - 両方の方法を組み合わせてもよい。
 
-### Implementation notes
+### 背景
 
-- Snapping should be applied in the Pointer Events handlers for drag and resize in `frontend/js/app.js`.
-- The snap calculation is: `snapped = Math.round(value / gridSize) * gridSize`.
-- The grid-snap state (on/off) can be stored in a global variable or a UI state object.
-- Consider showing a subtle visual grid overlay when snapping is active (optional, low priority).
+複数のファイルプレビューを扱うとき、特にウィンドウ管理の体験が向上する。ピクセル単位の正確な手作業の位置合わせをしなくても、ウィンドウを整った行と列にすばやく並べられるのは、使い勝手の大きな改善である。これは#0004（ワークスペースのウィンドウ管理メニュー）を補完する。グリッドスナップは手動での配置を助け、#0004のタイル機能は自動での配置を担う。
 
-## Context
+### 要件
 
-This improves the window management experience, especially when working with multiple file previews. Being able to quickly tile windows into neat rows and columns without pixel-perfect manual alignment is a significant usability improvement. This complements #0004 (workspace window management menu) — grid-snap helps with manual arrangement, while the tile feature in #0004 handles automatic arrangement.
+- スナップは、`frontend/js/app.js`のドラッグとリサイズのPointer Eventsハンドラで適用する。
+- スナップの計算は`snapped = Math.round(value / gridSize) * gridSize`とする。
+- グリッドスナップの状態（オン／オフ）は、グローバル変数かUI状態のオブジェクトに保持すればよい。
+- スナップが有効なときに、控えめなグリッドのオーバーレイを視覚的に表示することを検討する（任意、優先度は低い）。
 
 ## Triage
 
-- **Complexity**: low
-- **Mechanical fix**: yes
-- **Requires user decision**: no
-- **Analysis**: All design decisions are already resolved in the Resolution section. The implementation touches three files with well-isolated changes:
-  1. **`frontend/js/app.js`**: Add a `GRID_SIZE` constant (50) and a `gridSnapEnabled` flag (default `true`). Add a `snap(value)` helper that applies `Math.round(value / GRID_SIZE) * GRID_SIZE` when enabled. In `setupDrag` (line ~406), wrap the computed left/top values with `snap()`. In `setupResize` (line ~432), wrap the computed width/height with `snap()` before applying `Math.max` minimum constraints. Add a DOMContentLoaded handler to wire up the header toggle button and update the grid overlay class on `#main`.
-  2. **`frontend/index.html`**: Add a grid-snap toggle button in `#header` (between the version span and the optional logout button). Follow the existing `#logout-btn` styling pattern.
-  3. **`frontend/css/style.css`**: Add styles for the toggle button in the header. Add a grid overlay on `#main` using CSS `background-image` with `repeating-linear-gradient` (both horizontal and vertical lines at `GRID_SIZE` intervals), toggled via a `.grid-active` class.
-  No ambiguity remains; all decisions (grid size, toggle UX, default state, overlay) are documented. The snap math is a two-line wrapper around existing pointer-event handlers. The toggle button follows the existing header button pattern (`#logout-btn`). The grid overlay is pure CSS. Estimated effort: ~1 hour.
-- **Triaged on**: 2026-04-18
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: 設計上の判断は、Resolutionの節ですべて解決済みである。実装は、よく分離された3つのファイルの変更にまとまる。(1) `frontend/js/app.js`：定数`GRID_SIZE`（50）とフラグ`gridSnapEnabled`（既定は`true`）を追加する。有効なときに`Math.round(value / GRID_SIZE) * GRID_SIZE`を適用する`snap(value)`ヘルパーを追加する。`setupDrag`（406行目付近）では、計算したleftとtopの値を`snap()`で包む。`setupResize`（432行目付近）では、幅と高さを`Math.max`による最小値の制約を適用する前に`snap()`で包む。DOMContentLoadedのハンドラを追加し、ヘッダのトグルボタンを結び付けて、`#main`のグリッドオーバーレイ用のクラスを更新する。(2) `frontend/index.html`：`#header`の、バージョンのspanと任意のログアウトボタンの間に、グリッドスナップのトグルボタンを追加する。既存の`#logout-btn`のスタイルのパターンに従う。(3) `frontend/css/style.css`：ヘッダのトグルボタンのスタイルを追加する。`#main`上のグリッドのオーバーレイは、CSSの`background-image`と`repeating-linear-gradient`（`GRID_SIZE`の間隔の水平線と垂直線の両方）で作り、`.grid-active`クラスで切り替える。曖昧な点は残っておらず、すべての決定（グリッドの大きさ、トグルのUX、既定の状態、オーバーレイ）が文書化されている。スナップの計算は、既存のPointer Eventsハンドラを包む2行である。トグルボタンは既存のヘッダのボタンのパターン（`#logout-btn`）に従う。グリッドのオーバーレイは純粋なCSSで実現できる。見積もりの工数は約1時間である。（2026-04-18時点のトリアージ）
 
 ## Resolution
 
-Added `GRID_SIZE` constant (50px) and `snap()` helper in `app.js`. Wrapped drag position and resize dimension calculations with `snap()`. Added header toggle button (`#grid-snap-btn`) with `.header-btn` styling consistent with future #0004 buttons. Grid overlay uses CSS `repeating-linear-gradient` on `#main.grid-active`. Default is ON. Parameterized via `GRID_SIZE` constant for easy adjustment.
+`app.js`に定数`GRID_SIZE`（50px）とヘルパー`snap()`を追加した。ドラッグの位置とリサイズの寸法の計算を`snap()`で包んだ。ヘッダにトグルボタン（`#grid-snap-btn`）を追加し、今後の#0004のボタンと揃えた`.header-btn`のスタイルを適用した。グリッドのオーバーレイは、`#main.grid-active`に対するCSSの`repeating-linear-gradient`で実現した。既定はオンである。調整しやすいよう、`GRID_SIZE`定数でパラメータ化した。

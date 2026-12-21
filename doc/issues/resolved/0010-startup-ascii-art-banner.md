@@ -1,6 +1,5 @@
 ---
-id: "0010"
-title: "Display ASCII art banner on startup"
+title: 起動時にASCIIアートのバナーを表示する
 type: feature
 priority: low
 status: resolved
@@ -10,34 +9,43 @@ updated: 2026-04-18
 
 ## Description
 
-Display a decorative ASCII art banner showing the "catscope" name in the terminal when the server starts, similar to how CLI tools like Claude Code and opencode display their branding on launch.
+サーバーの起動時に、Claude Codeやopencodeなど他のCLIツールが起動時にブランドを表示するのと同様に、「catscope」の名前を示す装飾的なASCIIアートのバナーをターミナルに表示する。
 
-The banner should:
+バナーは次の条件を満たす。
 
-- Use large, stylized text composed of ASCII/Unicode symbols to spell out "catscope" in a visually appealing way.
-- Optionally include a cute cat motif (e.g., cat ears, whiskers) to match the project's name and personality.
-- Include the version string below or beside the banner.
-- Be printed to stderr (not stdout) so it doesn't interfere with piped output.
-- Be suppressed when stdout/stderr is not a terminal (i.e., skip the banner when running in non-interactive contexts like CI or when output is redirected).
-- Respect a `--quiet` or `-q` flag (if added) to disable the banner.
+- ASCII／Unicodeの記号を組み合わせた大きく様式化した文字で、「catscope」を見栄えよく表す。
+- 任意で、プロジェクト名と性格に合う、かわいい猫のモチーフ（猫耳、ひげなど）を含める。
+- バナーの下または横にバージョン文字列を含める。
+- パイプ出力に干渉しないよう、stdoutでなくstderrに出力する。
+- stdoutとstderrが端末でないとき（CIや出力のリダイレクトなど、非対話的な状況）は、バナーを表示しない。
+- `--quiet`または`-q`フラグ（追加する場合）を尊重し、バナーを無効にする。
 
-## Context
+### 背景
 
-CLI tools with personality and visual identity create a more memorable user experience. Tools like Claude Code, opencode, and many Go CLI tools (e.g., Hugo, Caddy) display a styled banner at startup. Adding one to catscope reinforces the brand and makes the tool feel polished.
+個性と視覚的な特徴を持つCLIツールは、より記憶に残る使用体験をもたらす。Claude Codeやopencode、およびHugoやCaddyなど多くのGo製CLIツールは、起動時に様式化したバナーを表示する。catscopeにバナーを加えると、ブランドが強化され、ツールの完成度が高く感じられる。
 
-Design considerations:
+設計上の考慮事項は次のとおりである。
 
-- The banner text should be hardcoded as a Go string constant — no external dependencies or figlet-style libraries needed.
-- Keep the banner compact (no more than ~6-8 lines tall) so it doesn't dominate the terminal.
-- Use only ASCII characters or common box-drawing characters to ensure compatibility across terminals and fonts.
-- Consider using `os.Stderr.Fd()` with `golang.org/x/term.IsTerminal()` or a simpler approach like checking `os.Getenv("TERM")` to detect interactive mode.
-- `golang.org/x/term` is already a transitive dependency in go.mod — no new dependency needed for TTY detection.
+- バナーのテキストは、Goの文字列定数としてハードコードする。外部依存やfigletのようなライブラリは不要である。
+- バナーはコンパクトに保ち（高さは約6〜8行以内）、ターミナルを占有しないようにする。
+- さまざまな端末やフォントで互換性を保つため、ASCII文字か一般的な罫線文字だけを使う。
+- 対話モードの検出には、`golang.org/x/term.IsTerminal()`と`os.Stderr.Fd()`を使うか、`os.Getenv("TERM")`の確認のような簡易な方法を検討する。
+- `golang.org/x/term`はすでに`go.mod`の間接依存になっており、TTYの検出に新しい依存は不要である。
 
-## Banner Samples
+## Triage
 
-Below are several banner design candidates. Run each shell snippet to preview in your terminal.
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: バナーのデザインはすでに決まっている（サンプルE：猫のひげ付きのスリムな形）。実装は`main.go`だけに収まる変更である。手順は次のとおり。（1）既存のフラグ（21〜31行目）の並びに、真偽値の`--quiet`／`-q`フラグを加える。（2）サンプルEのアートを持つ`const banner`文字列を加える。（3）`golang.org/x/term`をimportする（go.modではv0.41.0の間接依存になっており、直接依存への格上げだけで済む）。（4）`flag.Parse()`とバージョン表示・セルフアップデートの早期終了の後、既存の起動時の出力（95行目）の前で、`!*quiet && term.IsTerminal(int(os.Stderr.Fd()))`を確かめ、真なら`fmt.Fprint(os.Stderr, banner)`でバージョン文字列を付けて出力する。バナーは見た目だけのstderr出力なので、仕様の変更は不要である。最後に`go mod tidy`を実行し、直接依存と間接依存の印を更新する。（2026-04-18時点のトリアージ）
 
-### Sample A: Clean block letters (minimal, Claude Code style)
+## Implementation Notes
+
+### バナーのサンプル
+
+以下に、バナーのデザイン候補をいくつか示す。各シェルスニペットを実行すると、ターミナルでプレビューできる。
+
+#### サンプルA：すっきりしたブロック文字（ミニマル、Claude Code風）
 
 ```sh
 cat <<'BANNER'
@@ -50,7 +58,7 @@ cat <<'BANNER'
 BANNER
 ```
 
-### Sample B: Compact with cat ears
+#### サンプルB：猫耳付きのコンパクト版
 
 ```sh
 cat <<'BANNER'
@@ -62,7 +70,7 @@ cat <<'BANNER'
 BANNER
 ```
 
-### Sample C: Box-drawing frame with cat motif
+#### サンプルC：罫線の枠と猫のモチーフ
 
 ```sh
 cat <<'BANNER'
@@ -74,7 +82,7 @@ cat <<'BANNER'
 BANNER
 ```
 
-### Sample D: Bold shadow letters (opencode style)
+#### サンプルD：太い影付き文字（opencode風）
 
 ```sh
 cat <<'BANNER'
@@ -87,7 +95,7 @@ cat <<'BANNER'
 BANNER
 ```
 
-### Sample E: Slim with cat whiskers
+#### サンプルE：猫のひげ付きのスリム版
 
 ```sh
 cat <<'BANNER'
@@ -98,7 +106,7 @@ cat <<'BANNER'
 BANNER
 ```
 
-### Sample F: Minimal one-liner with cat face
+#### サンプルF：猫の顔付きの最小限の1行
 
 ```sh
 cat <<'BANNER'
@@ -106,7 +114,7 @@ cat <<'BANNER'
 BANNER
 ```
 
-### Sample G: Dotted outline (lightweight)
+#### サンプルG：点線の輪郭（軽量）
 
 ```sh
 cat <<'BANNER'
@@ -120,16 +128,8 @@ cat <<'BANNER'
 BANNER
 ```
 
-Please review the samples above in your terminal and let me know which style (or combination) you prefer. I can then finalize the design and update the implementation.
-
-## Triage
-
-- **Complexity**: low
-- **Mechanical fix**: yes
-- **Requires user decision**: no
-- **Analysis**: Banner design is already decided (Sample E: slim with cat whiskers). The implementation is a contained change to `main.go` only. Steps: (1) add a `--quiet`/`-q` bool flag alongside the existing flags (lines 21-31); (2) add a `const banner` string with the Sample E art; (3) import `golang.org/x/term` (already an indirect dep at v0.41.0 in go.mod -- just needs promoting to direct); (4) after `flag.Parse()` and the version/self-update early exits, but before the existing startup prints (line 95), check `!*quiet && term.IsTerminal(int(os.Stderr.Fd()))` and if true, `fmt.Fprint(os.Stderr, banner)` with the version string appended. No spec changes needed since the banner is cosmetic stderr output. Run `go mod tidy` afterward to update the direct/indirect markers.
-- **Triaged on**: 2026-04-18
+上のサンプルをターミナルで確認し、好みのスタイル（または組み合わせ）を知らせてほしい。その後、デザインを確定して実装を更新する。
 
 ## Resolution
 
-Added Sample E banner as a `const banner` in `main.go`. Added `--quiet`/`-q` flag to suppress it. Banner prints to stderr only when `term.IsTerminal(os.Stderr.Fd())` is true and `--quiet` is not set. Promoted `golang.org/x/term` from indirect to direct dependency. Updated SPEC.md Section 2.2 and 2.4.
+サンプルEのバナーを`main.go`の`const banner`として追加した。それを抑制する`--quiet`／`-q`フラグを加えた。バナーは、`term.IsTerminal(os.Stderr.Fd())`が真で`--quiet`が指定されていないときだけ、stderrに出力される。`golang.org/x/term`を間接依存から直接依存に格上げした。SPEC.mdの2.2節と2.4節を更新した。

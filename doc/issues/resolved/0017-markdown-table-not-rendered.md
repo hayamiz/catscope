@@ -1,6 +1,5 @@
 ---
-id: "0017"
-title: "Markdown tables not rendered in pretty-print mode due to missing GFM extension"
+title: GFM拡張が未設定のため、pretty-printモードでMarkdownの表が描画されない
 type: bug
 priority: high
 status: resolved
@@ -10,30 +9,45 @@ updated: 2026-04-18
 
 ## Description
 
-When viewing a Markdown file in pretty-print mode (via the `/render/` endpoint), pipe-delimited tables are not rendered as HTML `<table>` elements. Instead, they appear as broken plain text. The same Markdown renders correctly in VSCode and other GFM-compatible editors.
+Markdownファイルをpretty-printモード（`/render/`エンドポイント経由）で表示すると、パイプ区切りの表がHTMLの`<table>`要素として描画されず、崩れたプレーンテキストになる。同じMarkdownは、VSCodeなどGFM対応のエディタでは正しく描画される。
 
-**Reproduction steps:**
-1. Open `examples/text/sample.md` in catscope.
-2. Toggle pretty-print mode on.
-3. Observe the "Components" table near the top — it is displayed as garbled text rather than a proper table.
+### 再現手順
 
-**Expected:** The table is rendered as a proper HTML table with headers and rows.
+1. catscopeで`examples/text/sample.md`を開く。
+2. pretty-printモードをオンにする。
+3. 冒頭付近の「Components」表が、表にならず崩れたテキストとして表示されることを確認する。
 
-**Actual:** The table markup is output as plain text with pipes and dashes visible.
+**期待する動作**：表が、見出しと行を持つ正しいHTMLの表として描画される。
 
-## Context
+**実際の動作**：表のマークアップが、パイプとハイフンが見えたままプレーンテキストとして出力される。
 
-The root cause is in `render.go:25`:
+### 背景
+
+根本原因は`render.go:25`にある。
 
 ```go
 md := goldmark.New()
 ```
 
-`goldmark.New()` creates a Markdown parser with only the CommonMark spec. GFM (GitHub Flavored Markdown) tables are **not** part of CommonMark — they require the GFM extension. The goldmark library supports this via the `github.com/yuin/goldmark/extension` package, but the extension is not currently enabled.
+`goldmark.New()`が作るMarkdownパーサは、CommonMark仕様だけを扱う。GFM（GitHub Flavored Markdown）の表はCommonMarkに含まれず、GFM拡張が必要である。goldmarkは`github.com/yuin/goldmark/extension`パッケージでこれに対応しているが、現在この拡張は有効になっていない。
 
-The fix is to configure goldmark with GFM extensions. The goldmark library provides a built-in `extension.Table` (for tables only) or `extension.GFM` (for full GFM support including tables, strikethrough, autolinks, and task lists). Given that Markdown in the wild overwhelmingly uses GFM conventions, enabling full GFM support is recommended.
+修正は、goldmarkにGFM拡張を設定することである。goldmarkには、表だけの`extension.Table`と、表・取り消し線・自動リンク・タスクリストを含むGFM全体の`extension.GFM`がある。実際のMarkdownの大半はGFMの慣習に従っているため、GFM全体を有効にするのが望ましい。
 
-### Required change
+### 関係するファイル
+
+- `render.go` — goldmarkの初期化（25行目）
+- `doc/SPEC.md` — サポートするMarkdownの方言がGFMであることを記載する
+
+## Triage
+
+- Complexity: low
+- Mechanical fix: yes
+- Requires user decision: no
+- Notes: 確認済み。`render.go:25`でgoldmarkが拡張なし（`goldmark.New()`）で初期化されている。修正は3行の変更で、`github.com/yuin/goldmark/extension`をimportし、`goldmark.WithExtensions(extension.GFM)`を加える。`extension`パッケージは`go.mod`にすでにあるgoldmarkモジュール（v1.8.2、indirect）に含まれるため、新しい依存は不要である。`wrapHTML()`関数にはすでに表のスタイル（141〜143行目）が含まれており、GFM対応は当初から意図されていたと考えられる。`examples/text/sample.md`にパイプ形式の表（7〜12行目）があり、修正の確認に使える。GFM全体を有効にしても、表・取り消し線・自動リンク・タスクリストが加わるだけで、互換性を損なう変更はない。（2026-04-18時点のトリアージ）
+
+## Implementation Notes
+
+### 必要な変更
 
 ```go
 import "github.com/yuin/goldmark/extension"
@@ -43,21 +57,8 @@ md := goldmark.New(
 )
 ```
 
-The `extension` package is part of the goldmark module already in `go.mod` — no new dependency is needed.
-
-### Files affected
-
-- `render.go` — goldmark initialization (line 25)
-- `doc/SPEC.md` — should document that GFM is the supported Markdown dialect
-
-## Triage
-
-- **Complexity**: low
-- **Mechanical fix**: yes
-- **Requires user decision**: no
-- **Analysis**: Confirmed: `render.go:25` initializes goldmark without extensions (`goldmark.New()`). The fix is a 3-line change: import `github.com/yuin/goldmark/extension` and add `goldmark.WithExtensions(extension.GFM)`. The `extension` package is part of the goldmark module already in `go.mod` (v1.8.2 indirect) — no new dependency needed. The `wrapHTML()` function already includes table styling (lines 141-143), suggesting GFM support was intended. `examples/text/sample.md` contains a pipe table (lines 7-12) that can be used to verify the fix. Enabling full GFM adds tables, strikethrough, autolinks, and task lists with no breaking changes.
-- **Triaged on**: 2026-04-18
+`extension`パッケージは、`go.mod`にすでにあるgoldmarkモジュールの一部であり、新しい依存は不要である。
 
 ## Resolution
 
-Fixed by enabling GFM (GitHub Flavored Markdown) extensions in the goldmark Markdown renderer. Changed `goldmark.New()` to `goldmark.New(goldmark.WithExtensions(extension.GFM))` in `render.go`. This enables tables, strikethrough, autolinks, and task lists. Added table-driven regression tests in `render_test.go` covering pipe tables, strikethrough, autolinks, and task lists. Updated `doc/SPEC.md` to document GFM as the supported Markdown dialect. No new dependencies were needed -- the `extension` package is part of the existing goldmark module.
+goldmarkのMarkdownレンダラでGFM（GitHub Flavored Markdown）拡張を有効にして修正した。`render.go`で`goldmark.New()`を`goldmark.New(goldmark.WithExtensions(extension.GFM))`に変更した。これにより表、取り消し線、自動リンク、タスクリストが使える。パイプ形式の表、取り消し線、自動リンク、タスクリストを対象とするテーブル駆動のリグレッションテストを`render_test.go`に追加した。サポートするMarkdownの方言がGFMであることを`doc/SPEC.md`に記載した。`extension`パッケージは既存のgoldmarkモジュールに含まれるため、新しい依存は不要だった。
