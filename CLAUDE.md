@@ -14,14 +14,19 @@ Implementation tasks are tracked in [TASK.md](TASK.md). When an implementation t
 
 Issues (bugs, features, tasks) are tracked as individual Markdown files in `doc/issues/`. Detailed rules are defined in [doc/issues/CLAUDE.md](doc/issues/CLAUDE.md).
 
+Ticket directory: doc/issues/
+
+The same directory is the ticket directory of the `ticket` plugin (`/ticket-create`, `/ticket-check`, `/ticket-triage`, `/ticket-fix`), which follows the rules in `doc/issues/CLAUDE.md`.
+
 - **File naming**: `NNNN-<subject>.md` (e.g., `0001-fix-websocket-reconnect.md`)
-- **Statuses**: `open` → `in-progress` → `resolved` / `wontfix` (also `blocked`)
+- **Statuses**: `open` → `in-progress` → `resolved` (also `blocked`). A ticket that will not be fixed is `resolved` with the reason in its `## Resolution`.
 - **Resolved issues** are moved to `doc/issues/resolved/`.
+- **Language**: Ticket titles and bodies are written in Japanese.
 - **Skills**: Use `/issue-create`, `/issue-triage`, `/issue-fix`, `/issue-check` for issue operations.
 
 ## Language & Style
 
-- All code, comments, commit messages, documentation, and error messages must be written in English.
+- All code, comments, commit messages, documentation, and error messages must be written in English. The exception is ticket content in `doc/issues/`, which is written in Japanese.
 - Follow standard Go conventions: `gofmt`, `go vet`, `golint`-clean code.
 - Use `camelCase` for unexported identifiers, `PascalCase` for exported ones.
 
