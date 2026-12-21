@@ -42,6 +42,8 @@ Starts the server and makes files under the current directory browsable via a we
 | `--no-password` | - | - | Skip password authentication (server starts without prompting for a password) | ✅ |
 | `--quiet` | `-q` | - | Suppress the startup ASCII art banner | ✅ |
 | `--allowed-host NAME[,NAME...]` | - | - | Host name to accept in the `Host` header in addition to IP addresses, `localhost` and the machine's host name (see Section 4.3). Accepts a comma-separated list and may be repeated | ✅ |
+| `--allow-upload` | - | - | Enable file upload without asking at startup (see Section 2.5). Cannot be combined with `--no-password` | ✅ |
+| `--max-upload-size SIZE` | - | `100MB` | Maximum size of one uploaded file (see Section 2.5) | ✅ |
 
 ### 2.3 Root Directory ✅
 
@@ -55,7 +57,26 @@ When stderr is a terminal and `--quiet` is not set, an ASCII art banner is print
 Catscope v2.x.x
 Serving files from: /path/to/top_dir
 Listening on: http://127.0.0.1:4567
+Upload: disabled
 ```
+
+The last line is `Upload: enabled` or `Upload: disabled` (see Section 2.5).
+
+### 2.5 Enabling File Upload ✅
+
+File upload (Section 3.6, Section 7.8) is disabled by default. It is enabled in one of two ways:
+
+- `--allow-upload` is given. No question is asked.
+- After the password prompt (`Enter password:` and `Confirm password:`), the server asks `Enable file upload? [y/N]: ` on stderr and reads one line from stdin. Only `y` or `yes` (case-insensitive, surrounding whitespace ignored) enable upload; any other answer, an empty line or the end of input disables it. The question is asked only when the password is entered, which always happens on a terminal.
+
+With `--no-password`, upload is always disabled: anyone who can reach the server could otherwise write files.
+
+**Errors at startup** (checked before the password prompt; the server prints the error and exits with status 1):
+
+- `--no-password` together with `--allow-upload`: `Error: --allow-upload cannot be used with --no-password`
+- A `--max-upload-size` value that cannot be read
+
+**`--max-upload-size` values**: A plain number is a number of bytes. The suffixes `K`/`KB`, `M`/`MB` and `G`/`GB` (case-insensitive) multiply by 1024, 1024² and 1024³ (`500MB` = 524,288,000 bytes). `0` means no limit. Negative numbers, fractions (`1.5GB`) and other units are errors. The limit applies to each file and is separate from the 10 MB limit of `/render/`.
 
 ---
 
@@ -154,7 +175,7 @@ Returns directory contents as JSON.
 
 **Specification Details**:
 - `.` and `..` are excluded
-- Files/directories starting with `.` (hidden files) are included
+- Files/directories starting with `.` (hidden files) are included, except the temporary files of uploads, whose names start with `.catscope-upload-` (Section 3.6). They are never listed, including ones left behind by a crash
 - Each entry's `path` is a relative path from `TOP_DIR` (using `/` as separator, not the OS path separator)
 - `type` is based on the filesystem type (`dir` or `file`). Symbolic links follow the type of their target
 - `id` is the MD5 hash of the `path` string (hex string)
@@ -183,6 +204,51 @@ Serves frontend assets embedded via `go:embed`.
 | `/assets/js/` | JavaScript files |
 | `/assets/icons/` | SVG icons |
 
+### 3.6 Upload Endpoint ✅
+
+#### `POST /api/upload/{dir...}?name={name}&conflict={rename|overwrite|fail}`
+
+Saves the request body as a file named `{name}` in the directory `{dir}` (relative to `TOP_DIR`; empty for the top). One request carries one file. The body is the raw file content (no multipart); it is streamed to disk and never held in memory.
+
+```bash
+curl -b 'catscope_session=...' -H 'Content-Type: application/octet-stream' \
+     --data-binary @report.pdf 'http://127.0.0.1:4567/api/upload/docs?name=report.pdf&conflict=rename'
+```
+
+**Checks**, in this order (every error response is JSON `{"error": "<code>", "message": "<text>"}`):
+
+| Check | Status | `error` |
+|---|---|---|
+| Upload is disabled (Section 2.5) | `403 Forbidden` | `upload_disabled` |
+| `Origin` is present and its host and port differ from `Host` (case-insensitive; the scheme is not compared), or is `null` | `403 Forbidden` | `origin_mismatch` |
+| `Content-Type` is not `application/octet-stream` (parameters allowed) | `415 Unsupported Media Type` | `unsupported_media_type` |
+| `Content-Length` exceeds `--max-upload-size` (checked before reading the body) | `413 Request Entity Too Large` | `file_too_large` |
+| `{dir}` resolves outside `TOP_DIR` (Section 4.1) | `403 Forbidden` | `forbidden` |
+| `{dir}` does not exist | `404 Not Found` | `not_found` |
+| `{dir}` is not a directory | `400 Bad Request` | `not_a_directory` |
+| `name` is missing or empty, is `.` or `..`, contains `/`, `\` or NUL, starts with `.catscope-upload-`, or is too long for the file system | `400 Bad Request` | `invalid_name` |
+| `conflict` is not `rename`, `overwrite` or `fail` | `400 Bad Request` | `invalid_conflict` |
+| A directory named `name` exists and `conflict` is `overwrite` or `fail` | `409 Conflict` | `is_directory` |
+| A file or symbolic link named `name` exists and `conflict` is `fail` | `409 Conflict` | `file_exists` |
+| The body exceeds `--max-upload-size` while streaming (no or wrong `Content-Length`) | `413 Request Entity Too Large` | `file_too_large` |
+| The body ends early (the client disconnected or aborted) | `400 Bad Request` | `incomplete_body` |
+| The disk or quota is full | `507 Insufficient Storage` | `insufficient_storage` |
+| Any other write error | `500 Internal Server Error` | `write_failed` |
+
+Like every endpoint, the request also needs an allowed `Host` (Section 4.3) and, with password authentication, a valid session (`401` otherwise). Names that merely contain `..` (`notes..old.txt`) and hidden names (`.bashrc`, files under `.git/`) are accepted: only the password holder can upload. The server keeps `name` as received (it does not normalize Unicode).
+
+**Same name** (`conflict`; omitted means `fail`):
+
+- `fail`: `409` when the name exists (the check is repeated atomically when the file is placed, so a file created meanwhile also gives `409`)
+- `rename`: the file is saved under the first free name `base (n).ext`, with the extension as given by Go's `filepath.Ext`: `main.go` → `main (1).go`, `main (2).go`; `archive.tar.gz` → `archive.tar (1).gz`; a name that starts with `.` and has no other `.` has no extension: `.bashrc` → `.bashrc (1)`. A directory of the same name also counts as taken
+- `overwrite`: the existing file is replaced. A symbolic link is replaced itself, never the file it points to; a symbolic link to a directory is replaced as a link. Other hard links of the replaced file keep the old content
+
+**Writing** (Section 4.4): the body is written to a temporary file `.catscope-upload-<random>` in the destination directory and then given its name. On any error, including a client disconnect, the temporary file is removed.
+
+**Response**: `201 Created` with JSON `{"name": "<saved name>", "path": "<path of the saved file relative to TOP_DIR>"}`. `name` differs from the requested name after `rename`; `path` uses the resolved directory (an upload through a symbolic link to a directory reports the link's target).
+
+No `OPTIONS` (CORS preflight) handling exists, so the endpoint answers `405 Method Not Allowed` without CORS headers to a preflight.
+
 ---
 
 ## 4. Path Resolution and Security ✅
@@ -204,6 +270,7 @@ Serves frontend assets embedded via `go:embed`.
   WARNING: Binding to 0.0.0.0 - all files in /path/to/top_dir will be accessible from any network host.
   ```
 - **Host header validation**: Every request is checked against the allowed hosts before authentication (see Section 4.3)
+- **File upload** is the only endpoint that writes. It is disabled by default and never available without password authentication (see Section 2.5 and Section 4.4)
 
 ### 4.3 Host Header Validation ✅
 
@@ -227,7 +294,7 @@ The `Host` header is checked on every endpoint, including `/login`, `/assets/` a
 
 **`--allowed-host` values**: The option accepts a comma-separated list and may be repeated; whitespace around each name is trimmed. Wildcards are not supported. A value that is empty or contains `*`, `?`, `[`, `\`, `:`, `/` or whitespace (for example a port, a URL or `*.example.com`) is an error: the server prints the error and exits with status 1. When a port-forwarding service assigns a different name on each run, pass the name each time.
 
-**Reverse proxies**: The proxy must pass the original `Host` header to catscope, and that name must be given to `--allowed-host`. Proxies that rewrite `Host` (for example nginx's default `proxy_pass` sends `Host: 127.0.0.1:4567`) are not supported: the browser's `Origin` no longer matches `Host`, so WebSocket connections are rejected (Section 3.4). For nginx:
+**Reverse proxies**: The proxy must pass the original `Host` header to catscope, and that name must be given to `--allowed-host`. Proxies that rewrite `Host` (for example nginx's default `proxy_pass` sends `Host: 127.0.0.1:4567`) are not supported: the browser's `Origin` no longer matches `Host`, so WebSocket connections (Section 3.4) and uploads (Section 3.6) are rejected with `403 Forbidden`. For nginx:
 
 ```nginx
 location / {
@@ -242,6 +309,18 @@ location / {
 ```bash
 catscope --allowed-host files.example.com
 ```
+
+### 4.4 Upload Security ✅
+
+- **Who can upload**: Upload requires a password session (Section 2.5). The session cookie is `SameSite=Strict`, so other sites' pages cannot send it, and the Host check (Section 4.3) stops DNS rebinding
+- **Origin check**: `SameSite` does not tell ports apart, so a page on another port of the same host (a local development server, for example) would still send the cookie. The endpoint therefore rejects requests whose `Origin` names another host or port, or is `null`, with `403`. Requests without `Origin` (curl and other non-browser clients) pass
+- **Content type**: Only `application/octet-stream` is accepted. HTML forms cannot send it, so a cross-site write would need a CORS preflight, which catscope never answers
+- **Paths**: The destination directory is canonicalized like every other path (Section 4.1). The name must be a base name (Section 3.6), so the file is always created directly in that directory
+- **No partial files**: The body is streamed (never loaded into memory) into a temporary file in the destination directory, created with mode `0666` so that the umask applies. `http.MaxBytesReader` stops reading at `--max-upload-size`. Once complete, the file is placed:
+  - `rename` and `fail`: with a hard link (`os.Link`), which refuses an existing name atomically; the temporary file is then removed. On file systems without hard links, the name is created with `O_EXCL` and the content copied
+  - `overwrite`: with `os.Rename` over the existing name. The new file keeps the permission bits of a replaced regular file
+  - New files get `0666` minus the umask (not the `0600` of `os.CreateTemp`)
+- **Cleanup**: The temporary file is removed on every error, including a client that disconnects in the middle of the body. Temporary files are hidden from `/api/lsdir/`
 
 ---
 
@@ -364,7 +443,7 @@ Since file change events can fire in rapid succession, debounce notifications fo
 ### 7.2 Page Structure ✅
 
 The main page consists of:
-- Header: App name "Catscope", version, font selector dropdown, grid-snap toggle, tile windows button, close all windows button, optional logout button
+- Header: App name "Catscope", version, font selector dropdown, grid-snap toggle, tile windows button, close all windows button, "Upload" button (only when upload is enabled, Section 7.8), optional logout button
 - Sidebar (left): File list (directory tree), resizable via drag handle
 - Main area (right): Preview window display area with optional grid overlay
 
@@ -481,9 +560,70 @@ Window drag and resize operations snap to a configurable grid (default 50px).
 
 ### 7.7 Toast Notifications ✅
 
-- Displayed at the bottom-right of the screen
-- Auto-dismissed after 3 seconds
-- Includes fade-out animation
+- Displayed at the bottom-right of the screen. All toasts, including upload progress toasts (Section 7.8.6), share one container and stack vertically instead of overlapping
+- Message toasts are auto-dismissed after 3 seconds (warnings and errors after 5.5 seconds) and fade out
+- Kinds: success (green), information (dark gray), warning (brown) and error (red)
+
+### 7.8 File Upload ✅
+
+Files can be uploaded from the operating system's file manager by drag and drop, or with a file chooser. When upload is disabled (Section 2.5), none of the upload UI exists. The server passes the state and the size limit to the page as `data-upload-enabled` and `data-max-upload-size` attributes of `<body>`. All upload requests go through `POST /api/upload/` (Section 3.6), one file per request. Directory paths and the name are URL-encoded.
+
+#### 7.8.1 Drop Targets ✅
+
+A file drag is a drag whose `dataTransfer.types` contains `Files` and that did not start inside the page (dragging an image of a window is not an upload).
+
+| Where the files are dropped | Destination | What happens |
+|---|---|---|
+| A directory row of the tree | That directory | Uploaded at once (progress toast) |
+| A file row of the tree | The file's directory (`results/raw/run-01.log` → `results/raw/`) | Uploaded at once |
+| The blank part of the tree | The top | Uploaded at once |
+| The window area (right side) | Chosen in the dialog | The upload dialog opens with the files in its list |
+| Anywhere while the dialog is open | The dialog's choice | The files are added to the dialog's list |
+
+**Same names on a tree drop**: Before uploading, the browser fetches the destination's listing (`/api/lsdir/`). If any dropped name exists there, nothing is sent; the dialog opens with that destination chosen and all files of the drop in its list. Files that get `409` from the server anyway (a file of the same name appeared after the check, for example from an earlier drop still in the queue) are reported as failures in the progress toast; dropping them again opens the dialog.
+
+**Folders** cannot be uploaded. A dropped folder (detected synchronously in the `drop` handler with `DataTransferItem.webkitGetAsEntry().isDirectory`; an item without an entry is treated as a file) is left out and named in a warning toast, `Folders cannot be uploaded (photos)`. Files dropped with it are uploaded.
+
+**Names** are normalized to Unicode NFC (`name.normalize("NFC")`) before the same-name check and the upload, so that decomposed names from macOS become the same names as typed ones.
+
+**Size**: Files larger than `--max-upload-size` are not sent; they are shown as failed with `Exceeds the upload size limit (100 MB)`.
+
+#### 7.8.2 Feedback While Dragging ✅
+
+- When a file drag enters the page, a transparent overlay covers the window area (above the preview iframes, so that they do not receive the drag) with `Drop files here to open the upload dialog`. It is emphasized while the pointer is over it
+- Over the tree, the destination directory is highlighted with its contents (the whole tree for the top), a file row under the pointer is underlined, and a label at the bottom of the sidebar shows `Upload to /results/raw/` (`Upload to / (top)`)
+- **Spring-loaded folders**: resting the drag on a collapsed directory row for 0.8 seconds expands it as a click does (listing and `watch_dir`). Moving to another row earlier cancels it. Expanded directories stay expanded after the drag
+- While the dialog is open, the whole screen shows `Drop to add the files to the list` and the tree is not highlighted; after the upload has started it shows `Files cannot be added after the upload has started`
+- Highlights are kept outside the DOM and applied again when a `dir_changed` notification re-renders the tree
+
+**Preview iframes**: Text and rendered previews are same-origin iframes. In the same `onload` that injects the font, listeners for `dragenter`, `dragover` and `drop` are added to the iframe's document: a drag that enters the page directly over such an iframe shows the overlay, and a drop inside it is handled as a drop on the window area instead of opening the file. The PDF viewer iframe cannot be given listeners; a drag that passes over a window frame or a gap shows the overlay before it reaches the PDF.
+
+**Default browser behavior**: The page cancels `dragover` and `drop` of file drags everywhere, also when upload is disabled, so that a dropped file never replaces the page. When upload is disabled, a drop shows the toast `Upload is disabled (it can be enabled when catscope starts)` and nothing else (no highlight, overlay or dialog).
+
+#### 7.8.3 Upload Dialog ✅
+
+A modal dialog (the tree and windows behind it cannot be used while it is open). It is opened by a drop on the window area, by a tree drop with same names, or by the header's "Upload" button (with an empty list).
+
+- **File list**: name, size and a remove button for each file. A file whose name is already in the list replaces the earlier one, and the dialog says `Replaced notes.md in the list.` "Choose files" opens `<input type="file" multiple>`; files can also be dropped on the dialog
+- **Same names**: For each file whose name exists in the destination, a select offers Rename (default), Overwrite and Skip; for a directory of the same name only Rename and Skip. With two or more such files, a bulk select applies one choice to all (Overwrite is not applied to directory conflicts). The check is redone whenever the destination changes and again when "Upload" is pressed; if new same names appeared, the dialog asks instead of sending
+- **Destination**: a tree of directories, loaded as it is expanded, starting at "/ (top)". The initial destination is the last destination of a successful upload (from a tree drop or the dialog), stored in `localStorage` (`catscope-upload-dest`); it is checked with `/api/lsdir/` when the dialog opens and falls back to the top when it no longer exists. The tree is expanded to the chosen directory. A destination other than the top is highlighted, so that files are not put in the last place unnoticed
+- **Buttons**: "Upload (N)" (N = files to send; disabled when N is 0, for example when every file is skipped or too large) and "Cancel". Escape cancels
+- **While uploading**: the list cannot change, each file shows its progress, and "Cancel" becomes "Abort"
+- **After uploading**: when every file was uploaded or skipped, the dialog closes and a toast says `Uploaded 3 files to /docs/`. Otherwise it shows the result of each file (uploaded, uploaded as another name, overwritten, failed with the reason, aborted, result unknown, skipped) and "Close". Files that got `409` can be returned to the list with "Choose again (N)" to choose again how to handle them
+
+#### 7.8.4 Queue, Progress and Abort ✅
+
+- One queue for the page sends files one at a time, in the order they were added, from the dialog and from tree drops alike. A failed file does not stop the others
+- Requests are sent with `XMLHttpRequest`, whose `upload.onprogress` drives the progress bars
+- **Abort** (the dialog's or the toast's) stops only the files of that dialog or toast: the current transfer is aborted with `abort()` and waiting files are not sent. Files already uploaded stay. A file aborted after its whole body was sent but before the response arrived is shown as `Result unknown (check the destination folder)`, because the server may have saved it
+
+#### 7.8.5 After an Upload ✅
+
+The tree is expanded down to the destination (listing and `watch_dir`, as a click does), the saved files' rows (by the saved names) are highlighted for 4 seconds and scrolled into view. No window is opened.
+
+#### 7.8.6 Progress Toast ✅
+
+Tree drops report in a toast at the bottom right (`.upload-toast`, separate from message toasts): a title (`Uploading 2 of 5…`), each file with its progress or result, and an "Abort" button. Tree drops made while it is running are added to the same toast. When every file is uploaded, the toast fades after 3 seconds; when any file failed, it turns red, lists the reasons (for example `There is not enough space on the server's disk. (507)` or `A file with the same name already exists (409)`) and stays until closed.
 
 ---
 
@@ -533,6 +673,9 @@ To improve visibility of small EPS images, DPI is automatically adjusted based o
 | Preview window background | `#ffffff` |
 | Window drop shadow | `0 0 5px 3px rgba(0,0,0,0.4)` |
 | Toast notification (success) | `#5cb85c` |
+| Toast notification (error), failed upload toast | `#a3362b` |
+| Upload drop target highlight | `#008CBA` outline on `rgba(0,140,186,0.12)` |
+| Uploaded row highlight | `#fff3b0` |
 
 ### 9.3 File List Styles ✅
 
@@ -562,6 +705,7 @@ catscope-v2/
 ├── watcher.go               # File watching, WebSocket management
 ├── converter.go             # EPS conversion (ImageMagick invocation)
 ├── pathutil.go              # Path resolution, security validation
+├── upload.go                # File upload endpoint, --max-upload-size parsing
 ├── frontend/                # Frontend assets (go:embed target)
 │   ├── index.html           # Main page
 │   ├── css/
@@ -657,7 +801,22 @@ GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o catscope-windows-amd64.ex
 - [x] Requests whose `Host` is not an IP address, a localhost name, the machine's host name, a `--bind` name or an `--allowed-host` name get `403 Forbidden` on every endpoint
 - [x] WebSocket connections whose `Origin` does not match `Host` are rejected with `403 Forbidden`
 
-### 11.8 Installation and Self-Update ✅
+### 11.8 File Upload
+
+- [x] Upload is disabled by default, enabled by `--allow-upload` or by answering `y`/`yes` after the password prompt, and always disabled with `--no-password`
+- [x] `--no-password` with `--allow-upload`, and an invalid `--max-upload-size`, exit with status 1 before the password prompt
+- [x] Startup prints `Upload: enabled` or `Upload: disabled`
+- [x] `POST /api/upload/` returns the statuses of Section 3.6 (403 disabled/Origin/outside `TOP_DIR`, 404, 400, 409, 413, 415)
+- [x] Same names: `rename` numbering, `overwrite` keeps the mode, `fail` and same-name directories give 409
+- [x] New files get `0666` minus the umask; no temporary file remains after an error or a client disconnect
+- [x] Drops on a directory row, a file row, the blank tree and the window area go where Section 7.8.1 says
+- [x] Dialog: list editing, same-name choices with bulk choice, destination tree with the last destination, "Choose files"
+- [x] Oversize files are not sent; folders are left out with a message
+- [x] Progress toast with abort; failures stay until closed
+- [x] After an upload, the destination is expanded and the saved rows are highlighted
+- [x] With upload disabled, a drop shows a toast and does not open the file
+
+### 11.9 Installation and Self-Update ✅
 
 - [x] One-liner install command downloads the latest release and places it at `~/bin/catscope`
 - [x] `--system-update` detects the running binary's path via `/proc/<PID>`
