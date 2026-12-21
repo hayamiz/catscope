@@ -1,6 +1,8 @@
 {
   "permissions": {
-    "allow": [
-    ]
+    "allow": []
+  },
+  "enabledPlugins": {
+    "ticket@hayamiz-agentkit": true
   }
 }
