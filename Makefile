@@ -6,6 +6,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
         vet fmt fmt-fix lint \
         test test-cover test-e2e test-all \
         release run clean
+.PHONY: vuln tidy-check
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -49,6 +50,12 @@ release: ## Create GitHub release (interactive script)
 
 run: build ## Build and run the server
 	./$(BINARY)
+
+vuln: ## Run govulncheck (needs network access)
+	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+tidy-check: ## Fail if go.mod/go.sum are not tidy
+	go mod tidy -diff
 
 clean: ## Remove build artifacts
 	rm -f $(BINARY) $(BINARY)-linux-amd64 coverage.out coverage.html

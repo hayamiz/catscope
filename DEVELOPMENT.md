@@ -82,6 +82,8 @@ make test               # Run Go unit tests
 make test-cover         # Run tests with coverage report
 make test-e2e           # Run Playwright integration tests
 make test-all           # Run all tests (unit + e2e)
+make vuln               # Run govulncheck (needs network access)
+make tidy-check         # Fail if go.mod/go.sum are not tidy
 make release            # Create GitHub release (interactive)
 make run                # Build and run the server
 make clean              # Remove build artifacts
