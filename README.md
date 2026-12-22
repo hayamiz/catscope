@@ -10,6 +10,8 @@ curl -fsSL https://raw.githubusercontent.com/hayamiz/catscope/master/scripts/ins
 
 This downloads the latest release binary to `~/bin/catscope`. Set `CATSCOPE_INSTALL_DIR` to change the install location.
 
+Prebuilt binaries are statically linked and published for **linux/amd64** only; the installer refuses other platforms (build from source instead). The installer verifies the download against the release's `SHA256SUMS` when `sha256sum` or `shasum` is available, and replaces an existing binary only after the check passes.
+
 ### Build from source
 
 ```bash

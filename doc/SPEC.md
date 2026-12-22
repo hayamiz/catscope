@@ -904,6 +904,19 @@ Prerequisites:
 - `~/bin/` must exist (or be created beforehand)
 - `~/bin/` should be in the user's `PATH`
 
+The install script `scripts/install.sh` is the recommended way to install:
+
+- Only linux/amd64 (`uname` reports `linux` and `x86_64`) is supported. On any other OS or architecture, the script exits with an error that points to building from source (`go build`).
+- The install directory is `$CATSCOPE_INSTALL_DIR`, else `/usr/local/bin` for root, else `$XDG_BIN_HOME`, else `~/bin`.
+- The binary is downloaded to a temporary file in the install directory (removed on exit or failure), verified, made executable, and moved into place with `mv -f`. An existing binary (even a running one) is never overwritten in place, and a failed download or verification leaves it untouched.
+- Verification compares the SHA-256 of the download with the `catscope-linux-amd64` entry of the release's `SHA256SUMS` (uses `sha256sum`, or `shasum -a 256`). A mismatch is a fatal error. The script only warns and continues when no hashing tool exists or when `SHA256SUMS` cannot be downloaded (releases before v2.5.0 do not publish it).
+
+### 12.2.1 Release Artifacts
+
+- Release binaries are built with `CGO_ENABLED=0` and `-trimpath`, so they are statically linked and contain no build-host paths.
+- Each GitHub release carries `catscope-linux-amd64` and `SHA256SUMS` (lines of the form `<sha256>  catscope-linux-amd64`). `SHA256SUMS` detects corruption; it is not a signature.
+- `scripts/create-release.sh` requires a clean working tree, the `master` branch, `HEAD` equal to its upstream, and a passing `make lint test` before building; it never modifies `VERSION`. See `DEVELOPMENT.md` for the procedure.
+
 ### 12.3 Self-Update (`--system-update`)
 
 Running `catscope --system-update` updates the binary in-place to the latest release.
