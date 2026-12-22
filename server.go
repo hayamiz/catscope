@@ -75,6 +75,32 @@ func handleIndex(auth *authState, upload uploadConfig) http.HandlerFunc {
 	}
 }
 
+// fileContentSecurityPolicy is the Content-Security-Policy of the user files
+// that /file/ and /preview/ serve (doc/SPEC.md, Section 4.6). The sandbox
+// without allow-scripts stops scripts in HTML, XHTML, XML and SVG files, also
+// when such a file is opened in a tab of its own or reached through a link.
+// allow-same-origin keeps the document same-origin, so that the frontend can
+// still inject the font and the drop guard into preview iframes; it never
+// goes with allow-scripts. The fetch directives let the document load only
+// inline styles and same-origin images, media and fonts, so it cannot send
+// anything to another host.
+const fileContentSecurityPolicy = "sandbox allow-same-origin; default-src 'none'; " +
+	"style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'"
+
+// setFileSecurityHeaders sets the headers that keep a user file served with
+// the Content-Type ct from running as active content: nosniff, and
+// fileContentSecurityPolicy for every type but PDF. PDF gets no policy
+// because Chrome's PDF viewer does not render in a sandboxed document; the
+// viewer does not run a PDF's content with catscope's origin.
+func setFileSecurityHeaders(h http.Header, ct string) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	mediaType, _, _ := strings.Cut(ct, ";")
+	if strings.EqualFold(strings.TrimSpace(mediaType), "application/pdf") {
+		return
+	}
+	h.Set("Content-Security-Policy", fileContentSecurityPolicy)
+}
+
 func handleFile(topDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		urlPath := r.PathValue("path")
@@ -94,7 +120,9 @@ func handleFile(topDir string) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", mimeTypeForFilePath(resolved))
+		ct := mimeTypeForFilePath(resolved)
+		w.Header().Set("Content-Type", ct)
+		setFileSecurityHeaders(w.Header(), ct)
 		http.ServeFile(w, r, resolved)
 	}
 }
@@ -137,17 +165,21 @@ func handlePreview(topDir string) http.HandlerFunc {
 				return
 			}
 			w.Header().Set("Content-Type", "image/png")
+			setFileSecurityHeaders(w.Header(), "image/png")
 			w.Write(pngData)
 			return
 		}
 
 		if ext == ".svg" {
 			w.Header().Set("Content-Type", "image/svg+xml")
+			setFileSecurityHeaders(w.Header(), "image/svg+xml")
 			http.ServeFile(w, r, resolved)
 			return
 		}
 
-		w.Header().Set("Content-Type", mimeTypeForFilePath(resolved))
+		ct := previewMIMETypeForFilePath(resolved)
+		w.Header().Set("Content-Type", ct)
+		setFileSecurityHeaders(w.Header(), ct)
 		http.ServeFile(w, r, resolved)
 	}
 }
@@ -174,6 +206,7 @@ func handleSave(topDir string) http.HandlerFunc {
 		filename := filepath.Base(resolved)
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.ServeFile(w, r, resolved)
 	}
 }

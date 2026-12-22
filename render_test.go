@@ -384,3 +384,97 @@ func TestHandleRenderStatusCodes(t *testing.T) {
 		})
 	}
 }
+
+// TestHandleRenderContentSecurityPolicy checks the second line of defense of
+// /render/ (ticket #0042): no scripts, no requests to other hosts (external
+// images are not loaded), and no sandbox, so that links with
+// target="_blank" still open a new tab.
+func TestHandleRenderContentSecurityPolicy(t *testing.T) {
+	dir, mux := setupTestServer(t)
+	files := map[string]string{
+		"links.md":  "![tracker](http://tracker.invalid/t.png)\n",
+		"data.json": `{"a": 1}`,
+		"conf.yaml": "a: 1\n",
+		"page.html": "<script>alert(1)</script>\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name := range files {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/render/"+name, nil)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+			csp := w.Header().Get("Content-Security-Policy")
+			if csp != renderContentSecurityPolicy {
+				t.Errorf("Content-Security-Policy = %q, want %q", csp, renderContentSecurityPolicy)
+			}
+		})
+	}
+
+	for _, want := range []string{"default-src 'none'", "img-src 'self' data:", "font-src 'self'", "base-uri 'none'", "form-action 'none'"} {
+		if !strings.Contains(renderContentSecurityPolicy, want) {
+			t.Errorf("policy %q lacks %q", renderContentSecurityPolicy, want)
+		}
+	}
+	for _, unwanted := range []string{"sandbox", "script-src", "http:", "https:", "*"} {
+		if strings.Contains(renderContentSecurityPolicy, unwanted) {
+			t.Errorf("policy %q must not contain %q", renderContentSecurityPolicy, unwanted)
+		}
+	}
+}
+
+// TestHandleRenderMarkdownLinks checks that links to other hosts open in a
+// new tab without a Referer, and that relative links stay in the iframe
+// (ticket #0042).
+func TestHandleRenderMarkdownLinks(t *testing.T) {
+	dir, mux := setupTestServer(t)
+	md := "[ext](https://example.com/a) [rel](/file/evil.html) [doc](docs/x.md)\n"
+	if err := os.WriteFile(filepath.Join(dir, "links.md"), []byte(md), 0644); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/render/links.md", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+
+	tests := []struct {
+		href       string
+		wantTarget bool
+	}{
+		{"https://example.com/a", true},
+		{"/file/evil.html", false},
+		{"docs/x.md", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.href, func(t *testing.T) {
+			start := strings.Index(body, `<a href="`+tt.href+`"`)
+			if start == -1 {
+				t.Fatalf("no link to %s in:\n%s", tt.href, body)
+			}
+			tag := body[start : start+strings.Index(body[start:], ">")]
+			if !strings.Contains(tag, "noreferrer") {
+				t.Errorf("link %s lacks rel=noreferrer: %s", tt.href, tag)
+			}
+			hasTarget := strings.Contains(tag, `target="_blank"`)
+			if hasTarget != tt.wantTarget {
+				t.Errorf("link %s: target=_blank %v, want %v: %s", tt.href, hasTarget, tt.wantTarget, tag)
+			}
+			if hasTarget && !strings.Contains(tag, "noopener") {
+				t.Errorf("link %s with target=_blank lacks noopener: %s", tt.href, tag)
+			}
+		})
+	}
+}

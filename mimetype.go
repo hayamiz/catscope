@@ -127,3 +127,32 @@ func mimeTypeForFilePath(path string) string {
 	}
 	return ct
 }
+
+// previewSourceExtensions are the markup extensions that /preview/ serves as
+// plain text, so that the raw view of a preview window shows the source of
+// such a file instead of running it as a document (doc/SPEC.md, Section 5.2).
+// The decision is made by extension alone and never depends on
+// isLikelyText, so a control character in the content cannot bring back the
+// markup type. SVG is not listed: the preview shows it in an <img> element,
+// which does not run scripts.
+var previewSourceExtensions = map[string]bool{
+	".html":  true,
+	".htm":   true,
+	".shtml": true,
+	".xhtml": true,
+	".xhtm":  true,
+	".xht":   true,
+	".xml":   true,
+	".xsl":   true,
+	".xslt":  true,
+}
+
+// previewMIMETypeForFilePath returns the Content-Type that /preview/ uses
+// for a file: text/plain for the markup in previewSourceExtensions, and the
+// type of mimeTypeForFilePath for everything else.
+func previewMIMETypeForFilePath(path string) string {
+	if previewSourceExtensions[strings.ToLower(filepath.Ext(path))] {
+		return "text/plain; charset=utf-8"
+	}
+	return mimeTypeForFilePath(path)
+}
