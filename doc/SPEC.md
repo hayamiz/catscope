@@ -102,6 +102,8 @@ Returns the specified file as-is (raw data).
 
 - **Path Resolution**: Resolves `{path}` relative to `TOP_DIR` (see "4. Path Resolution and Security" for details)
 - **Content-Type**: MIME type based on file extension (see "5. MIME Type Mapping" for details)
+- **X-Content-Type-Options**: `nosniff`
+- **Content-Security-Policy**: `sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'`, for every file except PDF (`application/pdf`), which gets no Content-Security-Policy (see Section 4.6). An HTML or SVG file opened in a tab of its own is still rendered, but its scripts do not run and it loads nothing from other hosts
 - **Response**: Streams the raw file data
 - **Errors**:
   - Path points outside `TOP_DIR`: `403 Forbidden`
@@ -119,13 +121,14 @@ Returns preview data for a file.
      b. If pixel count is below the threshold (524,288 = 1024x1024/2), increase DPI for upscaling
         - Formula: `dpi = floor(72 × sqrt(524288 / (width × height)))`
      c. Convert to PNG using `convert [-density {dpi}] "{path}" png:-` and return
-     d. Content-Type: `image/png`
+     d. Content-Type: `image/png`, with the same `X-Content-Type-Options` and Content-Security-Policy as `/file/`
   3. If not available:
      - Content-Type: `application/json`
      - Response: `{"error": "conversion_unavailable", "message": "ImageMagick is not installed. EPS preview is not available."}`
      - Status Code: `501 Not Implemented`
-- **For SVG files**: Served as-is (Content-Type: `image/svg+xml`)
-- **For other files**: Returns raw data, same as `/file/`
+- **For SVG files**: The file content is served unchanged (Content-Type: `image/svg+xml`), with the same `X-Content-Type-Options` and Content-Security-Policy as `/file/`. The preview window shows SVG in an `<img>` element, where scripts never run; the Content-Security-Policy covers an SVG file opened in a tab of its own
+- **For markup files** (`.html`, `.htm`, `.shtml`, `.xhtml`, `.xhtm`, `.xht`, `.xml`, `.xsl`, `.xslt`): Returns the raw data as `text/plain; charset=utf-8`, so that the raw view shows the source (see Section 5.2)
+- **For other files**: Returns raw data, same as `/file/`, with the same headers (no Content-Security-Policy for PDF)
 
 #### `GET /save/{path...}`
 
@@ -134,6 +137,7 @@ Returns the file for download.
 - **Path Resolution**: Same as `/file/`
 - **Content-Type**: `application/octet-stream`
 - **Content-Disposition**: `attachment; filename="{filename}"`
+- **X-Content-Type-Options**: `nosniff`
 - **Response**: Raw file data
 
 #### `GET /render/{path...}`
@@ -143,9 +147,10 @@ Returns a pretty-printed/rendered view of a text file as HTML.
 - **Path Resolution**: Same as `/file/`
 - **Content-Type**: `text/html; charset=utf-8`
 - **X-Content-Type-Options**: `nosniff` (prevents browsers from MIME-sniffing the response, ensuring XML and other markup files are rendered as HTML rather than being reinterpreted based on URL extension)
+- **Content-Security-Policy**: `default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'` (see Section 4.6). No scripts run, and the page loads only inline styles and same-origin images and fonts: images on other hosts (`http:` and `https:` images in Markdown, such as README badges) are not loaded. The policy has no `sandbox` directive, so links with `target="_blank"` open a new tab
 - **File size limit**: 10 MB. Files exceeding this limit return `413 Request Entity Too Large` with a JSON error body: `{"error": "file_too_large", "message": "..."}`
 - **Rendering by file type**:
-  - Markdown (`.md`): Converted to HTML via goldmark with GFM (GitHub Flavored Markdown) extensions enabled (tables, strikethrough, autolinks, task lists), sanitized via bluemonday (XSS prevention)
+  - Markdown (`.md`): Converted to HTML via goldmark with GFM (GitHub Flavored Markdown) extensions enabled (tables, strikethrough, autolinks, task lists), sanitized via bluemonday's UGC policy (XSS prevention). Every link gets `rel="nofollow noreferrer"`. Links with a full URL (`https://...`) also get `target="_blank"` and `noopener`, so they open in a new tab; relative links (`docs/setup.md`, `/file/report.html`) open inside the preview iframe, where the target is protected by its own Content-Security-Policy
   - JSON (`.json`): Pretty-printed with 2-space indentation
   - YAML (`.yaml`, `.yml`): Displayed as plain preformatted text
   - Source code (`.go`, `.py`, `.js`, `.c`, `.sql`, `.css`, `.html`, `.xml`, etc.): Syntax-highlighted via chroma (GitHub theme)
@@ -378,6 +383,24 @@ N is a number of seconds: the rest of the wait, rounded up, and at least 1. A JS
 
 **Login page** (`GET /login`): When `POST /login` returns 429, or 401 with a wait (`retryAfter` in the body, or the `Retry-After` header), the page shows `Too many failed attempts. Try again in N s.`, counts N down every second, and disables the Login button (Enter does not submit either). At 0 it clears the message and enables the button again. A 401 without a wait and a 400 show `Invalid password`. A 429 without a wait, which catscope does not send, shows `Too many failed attempts. Try again later.`
 
+### 4.6 Active Content in Served Files ✅
+
+Files under `TOP_DIR` may come from others (a cloned repository, an extracted archive, downloaded data, build output, another user's upload). Their scripts must never run with catscope's origin: such a script would use the user's session to read every file under `TOP_DIR`, send it to another host, and, with upload enabled, write files. Three layers keep HTML, XHTML, XML and SVG files from running:
+
+1. **Response headers of user files**: `/file/` and `/preview/` send `X-Content-Type-Options: nosniff` and this Content-Security-Policy with every file except PDF:
+   ```
+   sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'
+   ```
+   - `sandbox` without `allow-scripts` stops scripts in the document, wherever it is shown: in a preview iframe, in a tab of its own (a `/file/` URL opened directly), or in an iframe that a link navigated to. `allow-scripts` is never granted
+   - `allow-same-origin` keeps the document same-origin, so that the frontend can inject the font and the drop listeners into preview iframes (Section 7.8.2). Without scripts, the document cannot use that origin itself
+   - The fetch directives allow only inline styles and same-origin images, media and fonts, so a document cannot contact another host. HTML and SVG files still render; pages that need scripts or resources on other hosts render incompletely
+   - **PDF** (`application/pdf`) gets `nosniff` only. Chrome's PDF viewer does not render in a sandboxed document, and a PDF does not run with catscope's origin
+   - `/save/` sends `nosniff`; its `Content-Disposition: attachment` makes browsers download the file instead of showing it
+2. **Markup shown as source in previews**: `/preview/` serves markup files as `text/plain`, decided by extension alone (Section 5.2), so the raw view shows the source and never depends on the content-based text detection of Section 5.1
+3. **Rendered views**: `/render/` output is sanitized (Markdown) or escaped (other types), and its own Content-Security-Policy (Section 3.2) stops scripts and requests to other hosts as a second line of defense. Images on other hosts in Markdown are not loaded, so opening a Markdown file cannot tell another host that it was opened
+
+The frontend adds the `sandbox` attribute to its preview iframes as well (Section 7.4.3): `allow-same-origin` for the raw view, and `allow-same-origin allow-popups allow-popups-to-escape-sandbox` for the rendered view, whose links to other hosts open a new tab. The PDF iframe has none.
+
 ---
 
 ## 5. MIME Type Mapping ✅
@@ -409,6 +432,8 @@ Determines Content-Type from file extension:
 
 **Extension Detection Rule**: Extract the `.` + alphanumeric suffix at the end of the filename as the extension (case-insensitive).
 
+This table gives the Content-Type of `/file/`. `/preview/` uses it too, except for EPS (Section 3.2) and the markup files of Section 5.2.
+
 ### 5.1 Content-Based Text Detection Fallback ✅
 
 When extension-based MIME type resolution results in a type that browsers cannot render inline (i.e., not `text/*`, `image/*`, `application/pdf`, `application/json`, `application/xml`, or `application/javascript`), the server performs content-based text detection before serving the file. This covers both completely unknown extensions (`application/octet-stream`) and extensions with non-renderable MIME types (e.g., `.sql` → `application/sql`):
@@ -426,6 +451,17 @@ When extension-based MIME type resolution results in a type that browsers cannot
 6. Otherwise, serve with `Content-Type: application/octet-stream`
 
 This enables readable preview of files such as `Makefile`, `Dockerfile`, `.gitignore`, `.bashrc`, `.conf`, `.ini`, `.sql`, and other text files with non-standard or non-renderable MIME types.
+
+The detection is a convenience for display, not a security measure: a file that it reports as binary keeps its extension's type (for example `application/xhtml+xml` for an `.xhtml` file with a DEL byte). The Content-Security-Policy of Section 4.6 is what stops scripts in such a file.
+
+### 5.2 Markup Shown as Source in Previews ✅
+
+`/preview/` serves files with these extensions (case-insensitive) as `text/plain; charset=utf-8`, so that the raw view of a preview window shows their source instead of rendering them as documents: `.html`, `.htm`, `.shtml`, `.xhtml`, `.xhtm`, `.xht`, `.xml`, `.xsl`, `.xslt`.
+
+- The decision is made by extension alone. The content is not inspected, so a DEL byte, another control character or an empty file does not change it (Section 5.1 does not apply)
+- `/file/` keeps the types of Section 5 and Section 5.1 (`text/html` for `.html`; `application/xhtml+xml` for an `.xhtml` file that the detection of Section 5.1 reports as binary), so an HTML file opened in a tab of its own is still rendered, without scripts (Section 4.6)
+- SVG is not in this list: the preview window shows it as an image (Section 7.4.3), and `/preview/` serves it as `image/svg+xml`
+- The pretty-print view (`/render/`) of `.html` and `.xml` files stays syntax-highlighted source (Section 3.2)
 
 ---
 
@@ -545,11 +581,14 @@ Clicking a file name in the file list generates a preview window.
 | Images (JPEG, PNG, GIF, WebP, SVG) | `<img>` element | Extension is an image type |
 | EPS (conversion available) | `<img>` element | `/preview/` returns PNG |
 | EPS (conversion unavailable) | Error message + download link | `/preview/` returns 501 |
-| PDF | `<iframe>` element | `.pdf` extension |
+| PDF | `<iframe>` element (no `sandbox` attribute) | `.pdf` extension |
 | CSV/TSV | Interactive HTML table | `.csv` or `.tsv` extension (see §7.4.7) |
-| Text-based | `<iframe>` element | All others |
+| Text-based | `<iframe sandbox="allow-same-origin">` element | All others |
 
 - All previews reference `/preview/{path}?t={timestamp}` (cache busting)
+- HTML, XHTML and XML files (`.html`, `.htm`, `.shtml`, `.xhtml`, `.xhtm`, `.xht`, `.xml`, `.xsl`, `.xslt`) are text-based previews: the raw view shows their source as plain text (Section 5.2), not the rendered page. Their scripts never run
+- The pretty-print view loads `/render/{path}` in an `<iframe sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox">`. Links to other hosts open in a new tab; relative links open inside the iframe, where the linked file gets the Content-Security-Policy of Section 4.6
+- The `sandbox` attributes never include `allow-scripts`. They add to the server's Content-Security-Policy (Section 4.6); `allow-same-origin` keeps the font injection and the drop listeners (Section 7.8.2) working
 - When EPS conversion is unavailable, handle the error response from `/preview/` and display a message "Cannot preview because ImageMagick is not installed" with a download link
 
 #### 7.4.4 Window Operations ✅
@@ -652,7 +691,7 @@ A file drag is a drag whose `dataTransfer.types` contains `Files` and that did n
 - While the dialog is open, the whole screen shows `Drop to add the files to the list` and the tree is not highlighted; after the upload has started it shows `Files cannot be added after the upload has started`
 - Highlights are kept outside the DOM and applied again when a `dir_changed` notification re-renders the tree
 
-**Preview iframes**: Text and rendered previews are same-origin iframes. In the same `onload` that injects the font, listeners for `dragenter`, `dragover` and `drop` are added to the iframe's document: a drag that enters the page directly over such an iframe shows the overlay, and a drop inside it is handled as a drop on the window area instead of opening the file. The PDF viewer iframe cannot be given listeners; a drag that passes over another part of the page first (a window frame, the tree or a gap) shows the overlay, which then also covers the PDF.
+**Preview iframes**: Text and rendered previews are same-origin iframes (sandboxed without scripts, Section 4.6). In the same `onload` that injects the font, listeners for `dragenter`, `dragover` and `drop` are added to the iframe's document: a drag that enters the page directly over such an iframe shows the overlay, and a drop inside it is handled as a drop on the window area instead of opening the file. The PDF viewer iframe cannot be given listeners; a drag that passes over another part of the page first (a window frame, the tree or a gap) shows the overlay, which then also covers the PDF.
 
 **Known limitation (PDF previews)**: A drag that enters the browser directly over a PDF preview, for example from the edge of the browser window, is not seen by the page. No overlay is shown, and a drop there makes the browser open the file in another tab; nothing is uploaded and the catscope page stays as it is. Moving the drag over another part of the page before it reaches the PDF avoids this.
 
@@ -831,6 +870,7 @@ GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o catscope-windows-amd64.ex
 - [x] SVG is natively displayed with `<img>`
 - [x] PDF is displayed with the browser's built-in viewer via `<iframe>`
 - [x] Text files (txt, csv, log, etc.) are displayed via `<iframe>`
+- [x] HTML, XHTML and XML files are shown as source in the raw view
 - [x] EPS is displayed as a PNG-converted preview in environments with ImageMagick
 - [x] EPS shows an error message + download link in environments without ImageMagick
 
@@ -858,6 +898,7 @@ GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o catscope-windows-amd64.ex
 - [x] Default binding is `127.0.0.1`
 - [x] Requests whose `Host` is not an IP address, a localhost name, the machine's host name, a `--bind` name or an `--allowed-host` name get `403 Forbidden` on every endpoint
 - [x] WebSocket connections whose `Origin` does not match `Host` are rejected with `403 Forbidden`
+- [x] Scripts in HTML, XHTML, XML and SVG files do not run, in a preview, in a tab of its own or through a Markdown link, and Markdown does not load images from other hosts
 - [x] The startup password must be at least 8 printable ASCII characters including a letter, a digit and a symbol (no spaces, control characters or non-ASCII characters); an empty or rule-breaking entry, or a confirmation that does not match, prints the reason and asks again from the first prompt, the third failed round exits with status 1, and a password that cannot be read exits with status 1 at once
 - [x] With a password, the 5th consecutive failed login from an address (IPv6: /64) starts a wait of 1 s that doubles with each failure up to 5 minutes; during the wait `POST /login` returns 429 with `Retry-After` without checking the password, and the login page counts down with the Login button disabled
 
