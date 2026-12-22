@@ -11,15 +11,43 @@ import (
 
 const pixelThreshold = 524288
 
-// hasImageMagick checks if the convert command is available.
+// imageMagickCommand returns the program and leading arguments that run the
+// ImageMagick tool named tool ("convert" or "identify"). ImageMagick 7 may
+// install only "magick" (run as "magick convert ..."), so "magick" is
+// preferred when it is on PATH. Otherwise the legacy standalone tool is used,
+// provided that both "convert" and "identify" are available. ok is false when
+// neither form is usable.
+func imageMagickCommand(tool string) (prog string, prefix []string, ok bool) {
+	if p, err := exec.LookPath("magick"); err == nil {
+		return p, []string{tool}, true
+	}
+	if _, err := exec.LookPath("convert"); err != nil {
+		return "", nil, false
+	}
+	if _, err := exec.LookPath("identify"); err != nil {
+		return "", nil, false
+	}
+	p, err := exec.LookPath(tool)
+	if err != nil {
+		return "", nil, false
+	}
+	return p, nil, true
+}
+
+// hasImageMagick checks if ImageMagick is available, either as the
+// ImageMagick 7 "magick" command or as the legacy "convert" and "identify".
 func hasImageMagick() bool {
-	_, err := exec.LookPath("convert")
-	return err == nil
+	_, _, ok := imageMagickCommand("convert")
+	return ok
 }
 
 // getImageDimensions uses identify to get width and height of an image.
 func getImageDimensions(path string) (int, int, error) {
-	cmd := exec.Command("identify", "-format", "%w %h", path)
+	prog, prefix, ok := imageMagickCommand("identify")
+	if !ok {
+		return 0, 0, errImageMagickUnavailable
+	}
+	cmd := exec.Command(prog, append(prefix, "-format", "%w %h", path)...)
 	out, err := cmd.Output()
 	if err != nil {
 		return 0, 0, fmt.Errorf("identify failed: %w", err)
@@ -46,7 +74,11 @@ func convertEPSToPNG(path string) ([]byte, error) {
 		return nil, errImageMagickUnavailable
 	}
 
-	args := []string{}
+	prog, prefix, ok := imageMagickCommand("convert")
+	if !ok {
+		return nil, errImageMagickUnavailable
+	}
+	args := append([]string{}, prefix...)
 
 	w, h, err := getImageDimensions(path)
 	if err == nil {
@@ -60,7 +92,7 @@ func convertEPSToPNG(path string) ([]byte, error) {
 
 	args = append(args, path, "png:-")
 
-	cmd := exec.Command("convert", args...)
+	cmd := exec.Command(prog, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
