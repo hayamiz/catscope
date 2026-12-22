@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect id="box" width="100" height="100" fill="teal"/><script>fetch("/file/active-content/secret.txt?pwned=svg"); window.top.__pwned = "svg";</script></svg>

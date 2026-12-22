@@ -1,0 +1,5 @@
+<!DOCTYPE html>
+<html><head><title>Report</title></head>
+<body><h1 id="report">Report</h1>
+<script>fetch("/file/active-content/secret.txt?pwned=shtml"); window.top.__pwned = "shtml";</script>
+</body></html>
