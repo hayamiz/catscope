@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root><item>data</item><h:script xmlns:h="http://www.w3.org/1999/xhtml">fetch("/file/active-content/secret.txt?pwned=xml"); window.top.__pwned = "xml";</h:script></root>

@@ -169,3 +169,45 @@ func TestMimeTypeForFilePath(t *testing.T) {
 		}
 	})
 }
+
+// TestPreviewMIMETypeForFilePath checks that /preview/ serves markup as
+// plain text by extension alone, whatever the content (ticket #0042): a DEL
+// byte or an empty file must not bring back the markup type.
+func TestPreviewMIMETypeForFilePath(t *testing.T) {
+	const textPlain = "text/plain; charset=utf-8"
+	tests := []struct {
+		name    string
+		content []byte
+		want    string
+	}{
+		{"page.html", []byte("<script>alert(1)</script>"), textPlain},
+		{"PAGE.HTM", []byte("<script>alert(1)</script>"), textPlain},
+		{"page.shtml", []byte("<script>alert(1)</script>"), textPlain},
+		{"page.xhtml", []byte("<html xmlns=\"http://www.w3.org/1999/xhtml\"><script>alert(1)</script>\x7f</html>"), textPlain},
+		{"empty.xhtml", []byte{}, textPlain},
+		{"binary.xhtml", []byte{0x00, 0x01, 0x02}, textPlain},
+		{"page.xht", []byte("<html/>"), textPlain},
+		{"page.xhtm", []byte("<html/>\x7f"), textPlain},
+		{"data.xml", []byte(`<h:script xmlns:h="http://www.w3.org/1999/xhtml">alert(1)</h:script>`), textPlain},
+		{"style.xsl", []byte("<xsl:stylesheet/>"), textPlain},
+		{"style.xslt", []byte("<xsl:stylesheet/>\x7f"), textPlain},
+		// Not markup shown as source: the same type as mimeTypeForFilePath.
+		{"image.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), "image/svg+xml"},
+		{"notes.txt", []byte("hello"), textPlain},
+		{"data.json", []byte(`{"a": 1}`), "application/json"},
+		{"doc.pdf", []byte("%PDF-1.4"), "application/pdf"},
+		{"blob.dat", []byte{0x00, 0x01, 0x02, 0xFF}, "application/octet-stream"},
+		{"Makefile", []byte("all:\n\techo hi\n"), textPlain},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tt.name)
+			if err := os.WriteFile(path, tt.content, 0644); err != nil {
+				t.Fatal(err)
+			}
+			if got := previewMIMETypeForFilePath(path); got != tt.want {
+				t.Errorf("previewMIMETypeForFilePath(%q) = %q, want %q", tt.name, got, tt.want)
+			}
+		})
+	}
+}

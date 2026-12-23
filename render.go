@@ -22,9 +22,29 @@ import (
 
 const maxRenderSize = 10 * 1024 * 1024 // 10 MB
 
+// renderContentSecurityPolicy is the Content-Security-Policy of /render/
+// pages (doc/SPEC.md, Section 4.6). It is a second line of defense behind
+// the sanitizer and the escaping: default-src 'none' stops scripts, and the
+// page may load only inline styles and same-origin images and fonts, so a
+// Markdown file cannot make the browser contact another host (external
+// images are not loaded). It has no sandbox directive, so that links with
+// target="_blank" still open a new tab.
+const renderContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; " +
+	"img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'"
+
+// newMarkdownSanitizer returns the HTML policy for rendered Markdown:
+// bluemonday's UGC policy, with links to other hosts (fully qualified URLs)
+// opened in a new tab, and no Referer sent for any link. Relative links stay
+// in the preview iframe.
+func newMarkdownSanitizer() *bluemonday.Policy {
+	return bluemonday.UGCPolicy().
+		AddTargetBlankToFullyQualifiedLinks(true).
+		RequireNoReferrerOnLinks(true)
+}
+
 func handleRender(topDir string) http.HandlerFunc {
 	md := goldmark.New(goldmark.WithExtensions(extension.GFM))
-	sanitizer := bluemonday.UGCPolicy()
+	sanitizer := newMarkdownSanitizer()
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		urlPath := r.PathValue("path")
@@ -81,6 +101,7 @@ func handleRender(topDir string) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", renderContentSecurityPolicy)
 		w.Write([]byte(wrapHTML(rendered)))
 	}
 }

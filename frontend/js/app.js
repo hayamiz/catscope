@@ -342,6 +342,12 @@
 
         if (this.prettyMode && isRenderable(this.path)) {
             var iframe = document.createElement("iframe");
+            // Defense in depth behind the server's Content-Security-Policy
+            // (SPEC Section 4.6): no scripts run in the rendered page or in
+            // a file that a relative link opens inside the iframe. Same
+            // origin keeps the font and drop-guard injection working, and
+            // the popup flags let links to other hosts open a normal tab.
+            iframe.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
             iframe.onload = function () {
                 injectFontIntoIframe(iframe);
                 attachIframeDropGuard(iframe);
@@ -379,6 +385,11 @@
             this.loadCSVContent();
         } else {
             var iframe = document.createElement("iframe");
+            // Defense in depth behind the server's Content-Security-Policy
+            // (SPEC Section 4.6): no scripts run in the previewed file. Same
+            // origin keeps the font and drop-guard injection working. The
+            // PDF iframe above has no sandbox: Chrome's viewer needs none.
+            iframe.setAttribute("sandbox", "allow-same-origin");
             iframe.onload = function () {
                 injectFontIntoIframe(iframe);
                 attachIframeDropGuard(iframe);
