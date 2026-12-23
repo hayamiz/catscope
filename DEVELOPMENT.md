@@ -65,6 +65,12 @@ etc/devcontainer-settings.json  →  (mounted as)  .claude/settings.json
 
 Both files are committed to the repository. When the Dev Container starts, the mount replaces `.claude/settings.json` with `devcontainer-settings.json`, so the host settings are not visible inside the container.
 
+## Go Toolchain
+
+The `toolchain` line in `go.mod` names the Go release used to build and test catscope (`go1.27.5` at the time of writing); the `go` line is the minimum version for building from source. With the default `GOTOOLCHAIN=auto`, a local Go 1.21 or later that is older than the `toolchain` line downloads that release the first time (into the module cache, verified against the Go checksum database) and runs it for every `go` command in this repository: `make`, `go build`, `go test`, the e2e test server, and editors. A newer local Go is used as it is. Check which release runs with `go version` in the repository.
+
+The first download needs network access. Offline, or with `GOTOOLCHAIN=local`, the local Go is used if it meets the `go` line.
+
 ## Make Targets
 
 Common tasks are available via `make`:
@@ -106,10 +112,10 @@ Before running the script:
 1. Update `VERSION` and add a `## v<VERSION>` section to [NEWS.md](NEWS.md).
 2. Commit both, and push `master`. The script never edits or commits `VERSION`/`NEWS.md`, and the tag must point at a pushed commit.
 3. Optionally run the e2e tests (`make test-e2e`; needs Playwright and its browsers). The script does not run them.
-4. Build with the latest patch release of your Go minor version, which carries the standard library security fixes. If your local Go is older, use the Go toolchain download:
+4. Make sure the `toolchain` line in `go.mod` names the latest patch release of its Go minor version, which carries the standard library security fixes (see [Go Toolchain](#go-toolchain)). To move to a newer patch release, update the line, then commit and push `go.mod`:
 
 ```bash
-GOTOOLCHAIN=go1.X.Y make release
+go get toolchain@go1.X.Y
 ```
 
 Run the interactive release script:

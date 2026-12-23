@@ -103,7 +103,9 @@ fi
 success "Lint and tests passed"
 
 # Check the Go toolchain: releases should be built with the latest patch of the
-# local Go minor version (it carries the standard library security fixes).
+# Go minor version in use (it carries the standard library security fixes).
+# The go command runs the release named by the toolchain line of go.mod when
+# the local Go is older, so LOCAL_GO is normally that release.
 LOCAL_GO=$(go env GOVERSION)
 info "Go toolchain: $(go version)"
 GO_JSON=$(curl -fsS --max-time 10 'https://go.dev/dl/?mode=json' 2>/dev/null || true)
@@ -119,8 +121,8 @@ if [ -z "$LATEST_GO" ]; then
         error "Aborted by user"
     fi
 elif [ "$(printf '%s\n%s\n' "$LATEST_GO" "$LOCAL_GO" | sort -V | tail -1)" != "$LOCAL_GO" ]; then
-    warn "Local Go is ${LOCAL_GO}, but the latest patch release is ${LATEST_GO}"
-    info "Build with the latest patch instead:  GOTOOLCHAIN=${LATEST_GO} make release"
+    warn "Go in use is ${LOCAL_GO}, but the latest patch release is ${LATEST_GO}"
+    info "Update the toolchain line in go.mod, then commit and push it:  go get toolchain@${LATEST_GO}"
     if ! prompt_yn "Continue with ${LOCAL_GO} anyway?"; then
         error "Aborted by user"
     fi
