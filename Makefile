@@ -16,10 +16,10 @@ build: ## Build binary (dev, no version)
 	go build -o $(BINARY) .
 
 build-release: ## Build binary with version embedded
-	go build -ldflags="$(LDFLAGS)" -o $(BINARY) .
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY) .
 
 build-release-linux: ## Cross-build linux/amd64 release binary
-	GOOS=linux GOARCH=amd64 go build -ldflags="$(LDFLAGS)" -o $(BINARY)-linux-amd64 .
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY)-linux-amd64 .
 
 vet: ## Run go vet
 	go vet ./...

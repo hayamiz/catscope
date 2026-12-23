@@ -101,6 +101,17 @@ Development builds (plain `go build`) default to `dev`. Always update both `VERS
 
 ## Creating a Release
 
+Before running the script:
+
+1. Update `VERSION` and add a `## v<VERSION>` section to [NEWS.md](NEWS.md).
+2. Commit both, and push `master`. The script never edits or commits `VERSION`/`NEWS.md`, and the tag must point at a pushed commit.
+3. Optionally run the e2e tests (`make test-e2e`; needs Playwright and its browsers). The script does not run them.
+4. Build with the latest patch release of your Go minor version, which carries the standard library security fixes. If your local Go is older, use the Go toolchain download:
+
+```bash
+GOTOOLCHAIN=go1.X.Y make release
+```
+
 Run the interactive release script:
 
 ```bash
@@ -111,14 +122,16 @@ make release
 
 The script will guide you through:
 
-1. Verifying prerequisites (git fetch, gh auth)
-2. Validating the VERSION file
-3. Ensuring NEWS.md has an entry for the release
-4. Building the release binary
-5. Creating and pushing the git tag
-6. Creating the GitHub release with release notes
+1. Verifying prerequisites: a clean working tree, the `master` branch, `HEAD` equal to its upstream (after `git fetch`), and gh auth
+2. Running `make lint test` (the release is aborted on failure)
+3. Checking the Go toolchain against the latest patch release (warns and asks before continuing with an older one)
+4. Validating the VERSION file (answering "no" exits so you can fix and commit it)
+5. Ensuring NEWS.md has an entry for the release
+6. Building the release binary (`CGO_ENABLED=0`, `-trimpath`), checking that it is statically linked, and generating `SHA256SUMS`
+7. Creating and pushing the git tag
+8. Creating the GitHub release with release notes, attaching `catscope-linux-amd64` and `SHA256SUMS`
 
-Each step requires explicit confirmation, and the script will validate prerequisites before proceeding.
+Each step requires explicit confirmation, and the script will validate prerequisites before proceeding. The binary and `SHA256SUMS` are also archived in `releases/v<VERSION>/`. `scripts/install.sh` verifies downloads against the published `SHA256SUMS`.
 
 ### GitHub authentication for `gh release create`
 

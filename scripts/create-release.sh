@@ -57,6 +57,21 @@ if ! git rev-parse --git-dir > /dev/null 2>&1; then
 fi
 success "Git repository detected"
 
+# Require a clean working tree (also catches untracked files)
+info "Checking working tree..."
+if [ -n "$(git status --porcelain)" ]; then
+    git status --short >&2
+    error "Working tree is not clean. Commit or stash all changes (including VERSION and NEWS.md) first"
+fi
+success "Working tree is clean"
+
+# Require the master branch
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+if [ "$BRANCH" != "master" ]; then
+    error "Current branch is '${BRANCH}', but releases must be made from 'master'"
+fi
+success "On branch master"
+
 # Run git fetch
 info "Fetching remote refs..."
 if ! git fetch; then
@@ -64,12 +79,54 @@ if ! git fetch; then
 fi
 success "Remote refs updated"
 
+# Require HEAD to equal its upstream, so the tag points at a pushed commit
+if ! UPSTREAM=$(git rev-parse --verify --quiet '@{upstream}'); then
+    error "master has no upstream branch. Push it first: git push -u origin master"
+fi
+if [ "$(git rev-parse HEAD)" != "$UPSTREAM" ]; then
+    error "HEAD differs from its upstream (unpushed or unpulled commits). Push master (or pull) first"
+fi
+success "HEAD matches upstream"
+
 # Check gh authentication
 info "Checking GitHub CLI authentication..."
 if ! gh auth status &>/dev/null; then
     error "GitHub CLI not authenticated. Run: gh auth login"
 fi
 success "GitHub CLI authenticated"
+
+# Run lint and unit tests (e2e tests are optional: see DEVELOPMENT.md)
+info "Running make lint test..."
+if ! make lint test; then
+    error "make lint test failed. Fix the problems before releasing"
+fi
+success "Lint and tests passed"
+
+# Check the Go toolchain: releases should be built with the latest patch of the
+# local Go minor version (it carries the standard library security fixes).
+LOCAL_GO=$(go env GOVERSION)
+info "Go toolchain: $(go version)"
+GO_JSON=$(curl -fsS --max-time 10 'https://go.dev/dl/?mode=json' 2>/dev/null || true)
+LOCAL_MINOR=$(echo "$LOCAL_GO" | sed -n 's/^go\([0-9]*\.[0-9]*\).*/\1/p')
+LATEST_GO=""
+if [ -n "$GO_JSON" ] && [ -n "$LOCAL_MINOR" ]; then
+    LATEST_GO=$(echo "$GO_JSON" | grep -o "\"version\": *\"go${LOCAL_MINOR}\(\.[0-9]*\)\?\"" \
+        | sed 's/.*"\(go[^"]*\)"$/\1/' | sort -V | tail -1 || true)
+fi
+if [ -z "$LATEST_GO" ]; then
+    warn "Could not determine the latest Go patch release (offline?)"
+    if ! prompt_yn "Build the release with ${LOCAL_GO} anyway?"; then
+        error "Aborted by user"
+    fi
+elif [ "$(printf '%s\n%s\n' "$LATEST_GO" "$LOCAL_GO" | sort -V | tail -1)" != "$LOCAL_GO" ]; then
+    warn "Local Go is ${LOCAL_GO}, but the latest patch release is ${LATEST_GO}"
+    info "Build with the latest patch instead:  GOTOOLCHAIN=${LATEST_GO} make release"
+    if ! prompt_yn "Continue with ${LOCAL_GO} anyway?"; then
+        error "Aborted by user"
+    fi
+else
+    success "Go ${LOCAL_GO} is the latest patch release"
+fi
 
 # Phase 2: Version Validation
 echo ""
@@ -97,10 +154,8 @@ fi
 
 echo ""
 if ! prompt_yn "Is VERSION file (${VERSION}) correct?"; then
-    NEW_VERSION=$(prompt_input "Enter new version number")
-    echo "$NEW_VERSION" > VERSION
-    VERSION="$NEW_VERSION"
-    success "VERSION file updated to: ${VERSION}"
+    info "Edit VERSION and NEWS.md, commit and push them to master, then run this script again."
+    exit 1
 fi
 
 # Phase 3: NEWS.md Check
@@ -193,11 +248,28 @@ fi
 
 success "Release binary built: ${BINARY}"
 
-# Archive binary to releases/ directory
+# The release binary must be statically linked (no dependency on the host libc)
+if file "$BINARY" | grep -q "statically linked" || ldd "$BINARY" 2>&1 | grep -q "not a dynamic executable"; then
+    success "Binary is statically linked"
+else
+    error "${BINARY} is not statically linked"
+fi
+
+# Generate SHA256SUMS (used by scripts/install.sh to verify downloads)
+if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$BINARY" > SHA256SUMS
+elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$BINARY" > SHA256SUMS
+else
+    error "Neither sha256sum nor shasum found"
+fi
+success "Checksums written: $(cat SHA256SUMS)"
+
+# Archive binary and checksums to releases/ directory
 ARCHIVE_DIR="releases/v${VERSION}"
 mkdir -p "$ARCHIVE_DIR"
-cp "$BINARY" "$ARCHIVE_DIR/"
-success "Binary archived to ${ARCHIVE_DIR}/${BINARY}"
+cp "$BINARY" SHA256SUMS "$ARCHIVE_DIR/"
+success "Binary and SHA256SUMS archived to ${ARCHIVE_DIR}/"
 
 # Phase 5: Create Git Tag
 echo ""
@@ -220,7 +292,7 @@ if prompt_yn "Create and push git tag ${TAG}?"; then
     git push origin "$TAG"
     success "Tag ${TAG} pushed to origin"
 else
-    error "Git tag creation cancelled. You can complete the release manually with:\n  git tag ${TAG}\n  git push origin ${TAG}\n  gh release create ${TAG} --title ${TAG} --notes-file <(sed -n \"/^## v${VERSION}/,/^## v/{/^## v${VERSION}/d;/^## v/d;p;}\" NEWS.md) ${BINARY}"
+    error "Git tag creation cancelled. You can complete the release manually with:\n  git tag ${TAG}\n  git push origin ${TAG}\n  gh release create ${TAG} --title ${TAG} --notes-file <(sed -n \"/^## v${VERSION}/,/^## v/{/^## v${VERSION}/d;/^## v/d;p;}\" NEWS.md) ${BINARY} SHA256SUMS"
 fi
 
 # Phase 6: Create GitHub Release
@@ -248,7 +320,7 @@ if prompt_yn "Create GitHub release ${TAG} with these notes?"; then
     RELEASE_URL=$(gh release create "$TAG" \
         --title "$TAG" \
         --notes "$RELEASE_NOTES" \
-        "$BINARY" | grep -o 'https://[^ ]*' || echo "")
+        "$BINARY" SHA256SUMS | grep -o 'https://[^ ]*' || echo "")
 
     if [ -n "$RELEASE_URL" ]; then
         success "GitHub release created: ${RELEASE_URL}"
@@ -258,7 +330,7 @@ if prompt_yn "Create GitHub release ${TAG} with these notes?"; then
         info "Release URL: ${RELEASE_URL}"
     fi
 else
-    error "GitHub release cancelled. You can complete the release manually with:\n  gh release create ${TAG} --title ${TAG} --notes-file <(sed -n \"/^## v${VERSION}/,/^## v/{/^## v${VERSION}/d;/^## v/d;p;}\" NEWS.md) ${BINARY}"
+    error "GitHub release cancelled. You can complete the release manually with:\n  gh release create ${TAG} --title ${TAG} --notes-file <(sed -n \"/^## v${VERSION}/,/^## v/{/^## v${VERSION}/d;/^## v/d;p;}\" NEWS.md) ${BINARY} SHA256SUMS"
 fi
 
 # Phase 7: Summary
@@ -272,7 +344,8 @@ info "Release details:"
 echo "  - Version: ${VERSION}"
 echo "  - Tag: ${TAG}"
 echo "  - Binary: ${BINARY}"
-echo "  - Archive: ${ARCHIVE_DIR}/${BINARY}"
+echo "  - Checksums: SHA256SUMS"
+echo "  - Archive: ${ARCHIVE_DIR}/"
 if [ -n "$RELEASE_URL" ]; then
     echo "  - URL: ${RELEASE_URL}"
 fi
