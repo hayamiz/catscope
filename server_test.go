@@ -236,6 +236,73 @@ func TestHandleIndex_UploadSettings(t *testing.T) {
 	}
 }
 
+// faviconLink is the <link> element that index.html and login.html carry so
+// that browsers show the favicon instead of requesting /favicon.ico.
+const faviconLink = `<link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">`
+
+func TestFaviconAsset(t *testing.T) {
+	// With a password and no session, as a browser on the login page:
+	// /assets/ is exempt from authentication, so the favicon is served there.
+	auth := newAuthState(true, hashPassword("test"))
+	_, handler := setupTestHandler(t, auth, newHostAllowlist())
+
+	tests := []struct {
+		name     string
+		path     string
+		wantCode int
+		wantType string
+	}{
+		{"favicon", "/assets/icons/favicon.svg", http.StatusOK, "image/svg+xml"},
+		{"missing icon", "/assets/icons/nope.svg", http.StatusNotFound, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", tt.path, nil)
+			req.Host = "127.0.0.1:4567"
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != tt.wantCode {
+				t.Fatalf("expected %d, got %d", tt.wantCode, w.Code)
+			}
+			if tt.wantType == "" {
+				return
+			}
+			if ct := w.Header().Get("Content-Type"); ct != tt.wantType {
+				t.Errorf("expected Content-Type %q, got %q", tt.wantType, ct)
+			}
+			if body := w.Body.String(); !strings.HasPrefix(body, "<svg") {
+				t.Errorf("expected the body to start with <svg, got %.40q", body)
+			}
+		})
+	}
+}
+
+func TestFaviconLink(t *testing.T) {
+	tests := []struct {
+		name string
+		auth *authState
+		path string
+	}{
+		{"main page", newAuthState(false, ""), "/"},
+		{"login page", newAuthState(true, hashPassword("test")), "/login"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, handler := setupTestHandler(t, tt.auth, newHostAllowlist())
+			req := httptest.NewRequest("GET", tt.path, nil)
+			req.Host = "127.0.0.1:4567"
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			if !strings.Contains(w.Body.String(), faviconLink) {
+				t.Errorf("expected %s in the page", faviconLink)
+			}
+		})
+	}
+}
+
 func TestHandleLsdir_HidesUploadTempFiles(t *testing.T) {
 	dir, mux := setupTestServer(t)
 	for _, name := range []string{".catscope-upload-0123abcd", ".catscope-upload-left-by-crash"} {
