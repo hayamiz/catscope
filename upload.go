@@ -18,9 +18,6 @@ import (
 	"syscall"
 )
 
-// defaultMaxUploadSize is the default per-file upload limit (100 MB).
-const defaultMaxUploadSize = 100 << 20
-
 // uploadTempPrefix starts the name of every temporary file the upload
 // endpoint writes. Names with this prefix are rejected as upload names and
 // hidden from /api/lsdir/.

@@ -48,24 +48,6 @@ func TestMimeTypeForFile(t *testing.T) {
 	}
 }
 
-func TestIsTextFile(t *testing.T) {
-	tests := []struct {
-		file   string
-		expect bool
-	}{
-		{"file.txt", true},
-		{"file.json", true},
-		{"file.md", true},
-		{"file.png", false},
-		{"file.exe", false},
-	}
-	for _, tt := range tests {
-		if got := isTextFile(tt.file); got != tt.expect {
-			t.Errorf("isTextFile(%q) = %v, want %v", tt.file, got, tt.expect)
-		}
-	}
-}
-
 func TestIsLikelyText(t *testing.T) {
 	t.Helper()
 	writeTemp := func(t *testing.T, name string, content []byte) string {

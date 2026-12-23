@@ -115,12 +115,12 @@ Returns preview data for a file.
 
 - **Path Resolution**: Same as `/file/`
 - **For EPS files** (optional conversion):
-  1. Check for the presence of the `convert` command (ImageMagick)
+  1. Check for ImageMagick: the `magick` command (ImageMagick 7) if it is on `PATH`, otherwise both the legacy `convert` and `identify` commands
   2. If available:
-     a. Get image dimensions (width x height) using the `identify` command
+     a. Get image dimensions (width x height) using the `identify` command (`magick identify` when `magick` is used)
      b. If pixel count is below the threshold (524,288 = 1024x1024/2), increase DPI for upscaling
         - Formula: `dpi = floor(72 × sqrt(524288 / (width × height)))`
-     c. Convert to PNG using `convert [-density {dpi}] "{path}" png:-` and return
+     c. Convert to PNG using `convert [-density {dpi}] "{path}" png:-` (`magick convert ...` when `magick` is used) and return
      d. Content-Type: `image/png`, with the same `X-Content-Type-Options` and Content-Security-Policy as `/file/`
   3. If not available:
      - Content-Type: `application/json`
@@ -732,6 +732,8 @@ Used only for EPS file preview conversion.
 
 - `identify`: Get image dimensions (width x height)
 - `convert`: Image format conversion (EPS → PNG)
+
+ImageMagick 7 may install only the `magick` command. When `magick` is on `PATH`, catscope runs `magick identify` and `magick convert`; otherwise it uses the standalone `identify` and `convert` commands, and both must be present.
 
 **When ImageMagick is not installed**: Only EPS file preview is unavailable. All other features operate normally.
 
