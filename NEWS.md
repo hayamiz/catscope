@@ -15,6 +15,7 @@ Drag-and-drop file upload, DNS rebinding protection, login rate limiting, startu
 - New `--allowed-host NAME` option to accept extra host names in the `Host` header, for fully qualified domain names and reverse proxies (#0032)
 - The startup password prompt now says what the password is for: `New password for the catscope login page:` (#0040)
 - EPS preview works with ImageMagick 7, which installs only the `magick` command (#0057)
+- Browser tabs show a favicon, the cat face `=^..^=` of the startup banner, on the main page and the login page. Browsers no longer request `/favicon.ico`, which returned 404 (#0079)
 
 ### Security
 
@@ -42,7 +43,7 @@ Drag-and-drop file upload, DNS rebinding protection, login rate limiting, startu
 
 ### Developer Experience
 
-- New e2e tests: file upload with a password-protected test server (21 tests), login and rate limit (4 tests), scripts in previewed files (17 tests)
+- New e2e tests: file upload with a password-protected test server (21 tests), login and rate limit (4 tests), scripts in previewed files (17 tests), favicon (2 tests)
 - New Go unit tests: `upload_test.go`, `hostcheck_test.go`, `main_test.go`, and more cases in `auth_test.go`
 - `examples/` is now a separate Go module so that `go vet ./...` and `go test ./...` pass (#0036)
 - Fixed the font-selector e2e test that always timed out (#0037)
