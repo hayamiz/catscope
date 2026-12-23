@@ -160,7 +160,7 @@ XSS担当のレビュアーがChromiumをPlaywrightで操作して再現した�
   - 実装者は、修正を外した状態で17件のうち15件が失敗することを確かめた。通った2件（ページとして描画されること、フォント）は、退行を防ぐためのテストである。
 - 実装者の検証：`make lint`、`go test ./...`が通り、e2eは105件すべて成功した（font-selector、upload（iframeへのドロップ）、render-toggle、unknown-extensionを含む）。
 - 残る点（ブロックしない）：
-  - PDFのプレビューが実際のChromeで描画されることは、手で確かめる必要がある（ヘッドレスのChromiumにはPDFのビューアが無い）。
+  - PDFのプレビューが実際のChromeで描画されることは、手で確かめる必要がある（ヘッドレスのChromiumにはPDFのビューアが無い）。→ 2026-12-23、取り込み後のmasterで確かめた。デスクトップ版Chromeで、プレビューの窓に2つのPDF（1ページと23ページ）がChromeのPDFビューアで描画され、ConsoleにCSPのエラーは出なかった。`/preview/`と`/file/`のPDFの応答は、`Content-Type: application/pdf`と`nosniff`だけで、CSPは付いていなかった（curlで確認）。
   - #0043（共通のセキュリティヘッダ）を入れるときに、ここで付けたヘッダと整合させる。
   - 生表示のマークアップは`charset=utf-8`のtext/plainになるので、UTF-8でないXMLは生表示で文字化けする。
   - Markdownの相対パスの画像が`/render/...`に解決されて画像にならないのは、既存の不具合で、今回は触れていない。
