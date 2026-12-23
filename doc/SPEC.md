@@ -209,7 +209,11 @@ Serves frontend assets embedded via `go:embed`.
 |---|---|
 | `/assets/css/` | CSS files |
 | `/assets/js/` | JavaScript files |
-| `/assets/icons/` | SVG icons |
+| `/assets/icons/` | SVG icons, including the favicon `favicon.svg` (Section 7.1) |
+
+- **Content-Type**: Determined by the file extension (`.svg` is `image/svg+xml`)
+- **Authentication**: `/assets/` is exempt from authentication like `/login`, so the login page can load its stylesheet and favicon before login. The `Host` check still applies (Section 4.3)
+- A path with no embedded asset returns `404 Not Found`
 
 ### 3.6 Upload Endpoint ✅
 
@@ -530,6 +534,7 @@ Since file change events can fire in rapid succession, debounce notifications fo
 - **WebSocket**: Native `WebSocket` API
 - **Clipboard**: Clipboard API (`navigator.clipboard.writeText()`)
 - **Icons**: Inline SVG
+- **Favicon**: `index.html` and `login.html` link `/assets/icons/favicon.svg` with `<link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">`, so browsers do not request `/favicon.ico` (which returns 404, or 401 before login with a password). The icon redraws the cat face `=^..^=` of the startup banner (Section 2.4) in two rows, ears above and eyes with whiskers below, in white on a rounded square in the header color `#008CBA`, and stays legible at 16 px. Only the SVG is provided (no PNG or `/favicon.ico`)
 - **Drag/Resize**: Vanilla JS (Pointer Events API)
 
 ### 7.2 Page Structure ✅
@@ -766,6 +771,7 @@ To improve visibility of small EPS images, DPI is automatically adjusted based o
 |---|---|
 | Header background | `#008CBA` |
 | Header text | `#ffffff` |
+| Favicon | `#ffffff` on `#008CBA` |
 | Sidebar background | `#f5f5f5` |
 | Preview window border | `#b6edff` |
 | Preview window title bar | `#008CBA` |
@@ -812,6 +818,7 @@ catscope-v2/
 │   ├── js/
 │   │   └── app.js           # Main JavaScript
 │   └── icons/
+│       ├── favicon.svg      # Favicon (Section 7.1)
 │       ├── folder.svg
 │       ├── file.svg
 │       ├── download.svg
@@ -858,6 +865,7 @@ GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o catscope-windows-amd64.ex
 - [x] Running `./catscope` starts the server and the file tree is displayed in the browser
 - [x] `--bind`, `--port`, `--version` options work correctly
 - [x] Warning message is displayed when using `--bind 0.0.0.0`
+- [x] The main page and the login page link the favicon `/assets/icons/favicon.svg`, which is served before login, so the browser console shows no 404 for `/favicon.ico`
 
 ### 11.2 File Operations
 
