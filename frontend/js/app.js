@@ -650,10 +650,12 @@
 
         connect: function () {
             var self = this;
+            var status = document.getElementById("connection-status");
             var proto = location.protocol === "https:" ? "wss:" : "ws:";
             this.ws = new WebSocket(proto + "//" + location.host + "/ws");
 
             this.ws.onopen = function () {
+                status.textContent = "";
                 self.reconnectDelay = 1000;
                 // Re-send watch messages for preview windows
                 var paths = WindowManager.getWatchedPaths();
@@ -685,6 +687,10 @@
             };
 
             this.ws.onclose = function () {
+                // Keep one announcement across failed retries.
+                if (!status.textContent) {
+                    status.textContent = "Live updates disconnected. Reconnecting…";
+                }
                 setTimeout(function () { self.reconnect(); }, self.reconnectDelay);
             };
 

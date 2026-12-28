@@ -655,6 +655,7 @@ Window drag and resize operations snap to a configurable grid (default 50px).
 ### 7.6 WebSocket Connection Management ✅
 
 - Establishes a WebSocket connection to `/ws` on page load
+- If the initial connection fails or the socket closes, a status bar below the header shows “Live updates disconnected. Reconnecting…” until the connection opens again.
 - Auto-reconnects on disconnect (initial 1 second, then exponential backoff, max 30 seconds)
 - On reconnect, re-sends `watch` messages for all currently monitored files and `watch_dir` messages for all expanded directories
 

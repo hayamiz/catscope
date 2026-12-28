@@ -90,6 +90,15 @@ body {
     opacity: 0.8;
 }
 
+#connection-status:not(:empty) {
+    flex-shrink: 0;
+    background: #94560b;
+    color: #fff;
+    padding: 6px 12px;
+    font-size: 14px;
+    text-align: center;
+}
+
 #container {
     display: flex;
     flex: 1;
